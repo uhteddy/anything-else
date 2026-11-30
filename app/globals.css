@@ -7,8 +7,7 @@
  * data-theme="light|dark".
  */
 @plugin "daisyui" {
-  themes:
-    light --default,
+  themes: light --default;
 }
 
 /*
@@ -26,46 +25,55 @@ body {
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
 
-@keyframes arcade-float {
+@keyframes arcade-orb-float {
   0%,
   100% {
-    transform: translateY(0) rotate(0deg);
-  }
-  50% {
-    transform: translateY(-20px) rotate(8deg);
-  }
-}
-
-@keyframes arcade-drift {
-  0%,
-  100% {
-    transform: translate(0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   33% {
-    transform: translate(14px, -18px) rotate(-10deg);
+    transform: translate3d(24px, -32px, 0) scale(1.07);
   }
   66% {
-    transform: translate(-12px, 12px) rotate(10deg);
+    transform: translate3d(-18px, 16px, 0) scale(0.95);
   }
 }
 
-@keyframes arcade-spin-slow {
-  from {
-    transform: rotate(0deg);
+@keyframes arcade-orb-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
   }
-  to {
-    transform: rotate(360deg);
+  25% {
+    transform: translate3d(-32px, 24px, 0) scale(1.08) rotate(8deg);
+  }
+  55% {
+    transform: translate3d(28px, 34px, 0) scale(0.94) rotate(-6deg);
+  }
+  80% {
+    transform: translate3d(18px, -22px, 0) scale(1.04) rotate(4deg);
+  }
+}
+
+@keyframes arcade-orb-breathe {
+  0%,
+  100% {
+    opacity: 0.85;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -18px, 0) scale(1.12);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .animate-arcade-float {
-    animation: arcade-float 6s ease-in-out infinite;
+  .animate-arcade-orb-float {
+    animation: arcade-orb-float 16s ease-in-out infinite;
   }
-  .animate-arcade-drift {
-    animation: arcade-drift 8s ease-in-out infinite;
+  .animate-arcade-orb-drift {
+    animation: arcade-orb-drift 20s ease-in-out infinite;
   }
-  .animate-arcade-spin-slow {
-    animation: arcade-spin-slow 24s linear infinite;
+  .animate-arcade-orb-breathe {
+    animation: arcade-orb-breathe 14s ease-in-out infinite;
   }
 }

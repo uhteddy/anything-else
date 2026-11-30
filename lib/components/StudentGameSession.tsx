@@ -74,11 +74,11 @@ export default function StudentGameSession({
         ? "bg-primary text-primary-content"
         : "bg-base-200 text-base-content";
 
-  const showFloatingShapes = step.type === "lobby" || step.type === "podium";
+  const showLobbyBackdrop = step.type === "lobby" || step.type === "podium";
 
   return (
     <div className={`relative flex min-h-screen flex-col overflow-hidden px-4 py-6 transition-colors duration-200 ${stageBgClass}`}>
-      {showFloatingShapes && <ArcadeLobbyBackdrop />}
+      {showLobbyBackdrop && <ArcadeLobbyBackdrop />}
 
       <div className="relative z-10 flex flex-1 flex-col">
         <GameSubHeader
