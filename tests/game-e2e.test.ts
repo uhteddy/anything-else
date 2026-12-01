@@ -394,4 +394,95 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
       expect(grp.total_points).toBe(0);
     }
   });
+
+  it('delivers live game_players and group_answers Realtime events to the authenticated instructor client', async () => {
+    const email = `e2e-host-rt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+    const password = 'StrongPassword123!';
+    const { data: created, error: createErr } = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
+    if (createErr || !created.user) throw createErr ?? new Error('Failed to create instructor');
+    const instructorId = created.user.id;
+    createdUsers.push(instructorId);
+
+    const quiz = await createQuiz(instructorId, {
+      title: 'Host Realtime Test',
+      questions: [{ question: 'What is H2O?', correctAnswer: 'Water', timeLimitSeconds: 60 }],
+    });
+    const game = await createGame(instructorId, quiz.id, 2);
+
+    const hostClient = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+      { auth: { autoRefreshToken: false, persistSession: false } }
+    );
+    const { data: sessionData, error: signInErr } = await hostClient.auth.signInWithPassword({
+      email,
+      password,
+    });
+    expect(signInErr).toBeNull();
+    await hostClient.realtime.setAuth(sessionData.session!.access_token);
+
+    const seenPlayers: string[] = [];
+    const seenAnswerStatuses: string[] = [];
+    const channel = hostClient
+      .channel(`host-rt-${game.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'game_players', filter: `game_id=eq.${game.id}` },
+        (payload) => {
+          seenPlayers.push((payload.new as { username: string }).username);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'group_answers', filter: `game_id=eq.${game.id}` },
+        (payload) => {
+          seenAnswerStatuses.push(
+            `${payload.eventType}:${(payload.new as { grading_status: string }).grading_status}`
+          );
+        }
+      );
+
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Host realtime subscribe timeout')), 5000);
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
+
+    try {
+      const s1 = await joinGame(game.pin, 'HostRTAlice');
+      await assignGroups(instructorId, game.id);
+      await openNextQuestion(instructorId, game.id);
+      const sub = await submitAnswer(await verifyStudentToken(s1.token), 'Water');
+      await gradeAnswerWithJev(sub.answer.id, {
+        async evaluate() {
+          return { confidence: 0.99, accuracyScore: 1 };
+        },
+      });
+
+      const deadline = Date.now() + 2000;
+      while (
+        Date.now() < deadline &&
+        (!seenPlayers.includes('HostRTAlice') ||
+          !seenAnswerStatuses.includes('INSERT:PENDING') ||
+          !seenAnswerStatuses.includes('UPDATE:GRADED'))
+      ) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
+
+      expect(seenPlayers).toContain('HostRTAlice');
+      expect(seenAnswerStatuses).toContain('INSERT:PENDING');
+      expect(seenAnswerStatuses).toContain('UPDATE:GRADED');
+    } finally {
+      await hostClient.removeChannel(channel);
+      await hostClient.realtime.disconnect();
+    }
+  });
 });

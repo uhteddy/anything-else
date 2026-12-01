@@ -119,10 +119,6 @@ export function useGameSession(gameId: string, studentToken?: string | null) {
         )
       : createBrowserSupabase();
 
-    if (studentToken) {
-      void supabase.realtime.setAuth(studentToken);
-    }
-
     const updateSnapshot = (updater: (prev: GameSnapshot) => GameSnapshot) => {
       setState((prev) => {
         if (prev.key !== activeKey || !prev.snapshot) return prev;
@@ -130,65 +126,95 @@ export function useGameSession(gameId: string, studentToken?: string | null) {
       });
     };
 
-    const channel = supabase
-      .channel(`game:${gameId}:${crypto.randomUUID()}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "games", filter: `id=eq.${gameId}` },
-        (payload) => {
-          if (payload.eventType === "UPDATE" || payload.eventType === "INSERT") {
-            updateSnapshot((prev) => ({ ...prev, game: payload.new as GameRow }));
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let authSubscription: { unsubscribe: () => void } | null = null;
+
+    const connectRealtime = async () => {
+      let accessToken = studentToken ?? null;
+      if (!accessToken) {
+        const { data } = await supabase.auth.getSession();
+        accessToken = data.session?.access_token ?? null;
+        if (!cancelled) {
+          const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+            if (session?.access_token) {
+              void supabase.realtime.setAuth(session.access_token);
+            }
+          });
+          authSubscription = listener.subscription;
+        }
+      }
+      if (cancelled) return;
+
+      if (accessToken) {
+        await supabase.realtime.setAuth(accessToken);
+      }
+      if (cancelled) return;
+
+      channel = supabase
+        .channel(`game:${gameId}:${crypto.randomUUID()}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "games", filter: `id=eq.${gameId}` },
+          (payload) => {
+            if (payload.eventType === "UPDATE" || payload.eventType === "INSERT") {
+              updateSnapshot((prev) => ({ ...prev, game: payload.new as GameRow }));
+            }
           }
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "game_groups", filter: `game_id=eq.${gameId}` },
-        (payload) => {
-          updateSnapshot((prev) => {
-            if (payload.eventType === "DELETE") {
-              const oldId = (payload.old as { id?: string }).id;
-              return { ...prev, groups: prev.groups.filter((g) => g.id !== oldId) };
-            }
-            return { ...prev, groups: upsertById(prev.groups, payload.new as GameGroupRow) };
-          });
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "game_players", filter: `game_id=eq.${gameId}` },
-        (payload) => {
-          updateSnapshot((prev) => {
-            if (payload.eventType === "DELETE") {
-              const oldId = (payload.old as { id?: string }).id;
-              return { ...prev, players: prev.players.filter((p) => p.id !== oldId) };
-            }
-            return { ...prev, players: upsertById(prev.players, payload.new as GamePlayerRow) };
-          });
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "group_answers", filter: `game_id=eq.${gameId}` },
-        (payload) => {
-          updateSnapshot((prev) => {
-            if (payload.eventType === "DELETE") {
-              const oldId = (payload.old as { id?: string }).id;
-              return { ...prev, answers: prev.answers.filter((a) => a.id !== oldId) };
-            }
-            return { ...prev, answers: upsertById(prev.answers, payload.new as GroupAnswerRow) };
-          });
-        }
-      )
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          void load();
-        }
-      });
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "game_groups", filter: `game_id=eq.${gameId}` },
+          (payload) => {
+            updateSnapshot((prev) => {
+              if (payload.eventType === "DELETE") {
+                const oldId = (payload.old as { id?: string }).id;
+                return { ...prev, groups: prev.groups.filter((g) => g.id !== oldId) };
+              }
+              return { ...prev, groups: upsertById(prev.groups, payload.new as GameGroupRow) };
+            });
+          }
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "game_players", filter: `game_id=eq.${gameId}` },
+          (payload) => {
+            updateSnapshot((prev) => {
+              if (payload.eventType === "DELETE") {
+                const oldId = (payload.old as { id?: string }).id;
+                return { ...prev, players: prev.players.filter((p) => p.id !== oldId) };
+              }
+              return { ...prev, players: upsertById(prev.players, payload.new as GamePlayerRow) };
+            });
+          }
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "group_answers", filter: `game_id=eq.${gameId}` },
+          (payload) => {
+            updateSnapshot((prev) => {
+              if (payload.eventType === "DELETE") {
+                const oldId = (payload.old as { id?: string }).id;
+                return { ...prev, answers: prev.answers.filter((a) => a.id !== oldId) };
+              }
+              return { ...prev, answers: upsertById(prev.answers, payload.new as GroupAnswerRow) };
+            });
+          }
+        )
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED" && !cancelled) {
+            void load();
+          }
+        });
+    };
+
+    void connectRealtime();
 
     return () => {
       cancelled = true;
-      void supabase.removeChannel(channel);
+      authSubscription?.unsubscribe();
+      if (channel) {
+        void supabase.removeChannel(channel);
+      }
       if (studentToken) {
         void supabase.realtime.disconnect();
       }

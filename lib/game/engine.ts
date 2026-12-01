@@ -523,7 +523,10 @@ export async function gradeAnswerWithJev(
 
       await recalcGroupTotal(tx, fresh.groupId);
     });
-  } catch {
+  } catch (err) {
+    if (process.env.NODE_ENV !== 'test') {
+      console.error('[Jev] Grading failed; falling back to manual grading:', err);
+    }
     await db.transaction(async (tx) => {
       const [game] = await tx
         .select({ id: games.id, phase: games.phase })

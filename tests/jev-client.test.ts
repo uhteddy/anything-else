@@ -8,13 +8,14 @@ describe('JevClient', () => {
     delete process.env.JEV_API_KEY;
   });
 
-  it('sends TypeSafe AI systemone payload and parses confidence + accuracyScore', async () => {
+  it('sends TypeSafe AI systemone payload with score criteria and parses noul + normalized score', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
-          results: {
-            is_correct: { probability: 0.92 },
-            accuracy: { score: 0.85 },
+          model: 'jev-1.14.0',
+          answers: {
+            is_correct: { type: 'noul', noul: 0.91 },
+            accuracy: { type: 'score', score: 2.4 },
           },
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -34,11 +35,17 @@ describe('JevClient', () => {
       studentAnswer: 'They use photosynthesis to make glucose.',
     });
 
-    expect(result).toEqual({ confidence: 0.92, accuracyScore: 0.85 });
+    expect(result.confidence).toBeCloseTo(0.91, 5);
+    expect(result.accuracyScore).toBeCloseTo(0.8, 5);
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('https://api.typesafe.ai/v1/systemone');
     expect((init as RequestInit).headers).toMatchObject({ Authorization: 'Bearer test-key' });
+    const parsedBody = JSON.parse((init as RequestInit).body as string);
+    expect(parsedBody.questions.is_correct.type).toBe('noul');
+    expect(parsedBody.questions.accuracy.type).toBe('score');
+    expect(Array.isArray(parsedBody.questions.accuracy.criteria)).toBe(true);
+    expect(parsedBody.questions.accuracy.criteria.length).toBe(4);
   });
 
   it('throws on HTTP 500 or malformed response', async () => {

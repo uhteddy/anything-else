@@ -16,6 +16,13 @@ export interface JevClient {
 }
 
 const DEFAULT_JEV_URL = 'https://api.typesafe.ai/v1/systemone';
+const ACCURACY_CRITERIA = [
+  'Completely incorrect, irrelevant, or misses the core concept of the reference answer',
+  'Partially correct with major gaps or misconceptions',
+  'Mostly correct, covers the core idea with minor omissions',
+  'Fully accurate and complete match to the reference answer',
+] as const;
+const MAX_ACCURACY_LEVEL = ACCURACY_CRITERIA.length - 1;
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
 function extractNumber(obj: Record<string, unknown> | undefined, keys: string[]): number | null {
@@ -62,10 +69,9 @@ export function createHttpJevClient(config: {
             },
             accuracy: {
               type: 'score',
-              min: 0,
-              max: 1,
               instructions:
-                'Rate how completely and accurately the student group answer matches the reference answer from 0 to 1.',
+                'Rate how completely and accurately the student group answer matches the reference answer.',
+              criteria: ACCURACY_CRITERIA,
             },
           },
         }),
@@ -73,24 +79,28 @@ export function createHttpJevClient(config: {
       });
 
       if (!res.ok) {
-        throw new Error(`Jev API error: HTTP ${res.status}`);
+        const detail = await res.text().catch(() => '');
+        throw new Error(`Jev API error: HTTP ${res.status}${detail ? ` — ${detail.slice(0, 200)}` : ''}`);
       }
 
       const data = (await res.json()) as {
         results?: Record<string, Record<string, unknown>>;
         answers?: Record<string, Record<string, unknown>>;
-      };
-      const container = data.results ?? data.answers;
-      const confidence = extractNumber(container?.is_correct, ['probability', 'confidence', 'value', 'score']);
-      const accuracyScore = extractNumber(container?.accuracy, ['score', 'value', 'probability']);
+      } | null;
+      const container = data?.answers ?? data?.results;
+      const confidence = extractNumber(container?.is_correct, ['noul', 'probability', 'confidence', 'value', 'score']);
+      const rawAccuracy = extractNumber(container?.accuracy, ['score', 'value', 'probability']);
 
-      if (confidence === null || accuracyScore === null) {
+      if (confidence === null || rawAccuracy === null) {
         throw new Error('Jev API returned malformed grading payload');
       }
 
+      // TypeSafe AI `score` returns 0..(criteria.length - 1); normalize to 0..1.
+      const normalizedAccuracy = rawAccuracy / MAX_ACCURACY_LEVEL;
+
       return {
         confidence: clamp01(confidence),
-        accuracyScore: clamp01(accuracyScore),
+        accuracyScore: clamp01(normalizedAccuracy),
       };
     },
   };
