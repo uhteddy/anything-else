@@ -90,7 +90,7 @@ export default function HostGameSession({ gameId }: { gameId: string }) {
     );
   }
 
-  if (error || !snapshot || !game) {
+  if (!snapshot || !game) {
     return (
       <main className="flex min-h-screen flex-col bg-base-200 px-4 py-6">
         <GameSubHeader backHref="/host" backLabel="← Back to Host" />
@@ -143,6 +143,19 @@ export default function HostGameSession({ gameId }: { gameId: string }) {
             </div>
           }
         />
+
+        {error && (
+          <div className="mx-auto mt-4 flex w-full max-w-5xl items-center justify-between gap-3 rounded-box border-2 border-warning/40 bg-base-100 px-4 py-3 text-base-content">
+            <span className="font-bold text-error">{error}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-neutral"
+              onClick={() => void refresh()}
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {actionError && (
           <div className="mx-auto mt-4 w-full max-w-5xl rounded-box bg-error/15 px-4 py-3 font-bold text-error">

@@ -39,12 +39,13 @@ export function useGameSession(gameId: string, studentToken?: string | null) {
       const res = await fetch(`/api/games/${gameId}`, { headers, cache: "no-store" });
       const data = await res.json();
       if (!res.ok) {
-        setState({
+        const isTerminal = res.status === 401 || res.status === 403 || res.status === 404;
+        setState((prev) => ({
           key: activeKey,
-          snapshot: null,
-          serverOffsetMs: 0,
+          snapshot: !isTerminal && prev.key === activeKey ? prev.snapshot : null,
+          serverOffsetMs: !isTerminal && prev.key === activeKey ? prev.serverOffsetMs : 0,
           error: data.error ?? "Failed to load game.",
-        });
+        }));
         return;
       }
       const snap = data as GameSnapshot;
@@ -78,12 +79,13 @@ export function useGameSession(gameId: string, studentToken?: string | null) {
         const data = await res.json();
         if (cancelled) return;
         if (!res.ok) {
-          setState({
+          const isTerminal = res.status === 401 || res.status === 403 || res.status === 404;
+          setState((prev) => ({
             key: activeKey,
-            snapshot: null,
-            serverOffsetMs: 0,
+            snapshot: !isTerminal && prev.key === activeKey ? prev.snapshot : null,
+            serverOffsetMs: !isTerminal && prev.key === activeKey ? prev.serverOffsetMs : 0,
             error: data.error ?? "Failed to load game.",
-          });
+          }));
           return;
         }
         const snap = data as GameSnapshot;
@@ -124,7 +126,7 @@ export function useGameSession(gameId: string, studentToken?: string | null) {
     const updateSnapshot = (updater: (prev: GameSnapshot) => GameSnapshot) => {
       setState((prev) => {
         if (prev.key !== activeKey || !prev.snapshot) return prev;
-        return { ...prev, snapshot: updater(prev.snapshot) };
+        return { ...prev, snapshot: updater(prev.snapshot), error: null };
       });
     };
 

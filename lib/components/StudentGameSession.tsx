@@ -56,7 +56,7 @@ export default function StudentGameSession({ gameId }: { gameId: string }) {
     );
   }
 
-  if (!session || error || !snapshot || !game) {
+  if (!session || !snapshot || !game) {
     return (
       <main className="flex min-h-screen flex-col bg-base-200 px-4 py-6">
         <GameSubHeader backHref="/join" backLabel="← Join Game" />
@@ -169,6 +169,19 @@ export default function StudentGameSession({ gameId }: { gameId: string }) {
             </div>
           }
         />
+
+        {error && (
+          <div className="mx-auto mt-4 flex w-full max-w-4xl items-center justify-between gap-3 rounded-box border-2 border-warning/40 bg-base-100 px-4 py-3 text-base-content">
+            <span className="font-bold text-error">{error}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-neutral"
+              onClick={() => void refresh()}
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-8 py-6">
           {/* LOBBY */}
