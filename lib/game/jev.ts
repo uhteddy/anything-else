@@ -1,0 +1,150 @@
+import { JEV_TIMEOUT_MS } from './constants';
+
+export type JevEvaluateInput = {
+  prompt: string;
+  referenceAnswer: string;
+  studentAnswer: string;
+};
+
+export type JevEvaluation = {
+  confidence: number;
+  accuracyScore: number;
+};
+
+export interface JevClient {
+  evaluate(input: JevEvaluateInput): Promise<JevEvaluation>;
+}
+
+const DEFAULT_JEV_URL = 'https://api.typesafe.ai/v1/systemone';
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+
+function extractNumber(obj: Record<string, unknown> | undefined, keys: string[]): number | null {
+  if (!obj) return null;
+  for (const k of keys) {
+    const v = obj[k];
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+  }
+  return null;
+}
+
+export function createHttpJevClient(config: {
+  apiKey: string;
+  apiUrl?: string;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}): JevClient {
+  const apiUrl = config.apiUrl ?? DEFAULT_JEV_URL;
+  const timeoutMs = config.timeoutMs ?? JEV_TIMEOUT_MS;
+  const fetchImpl = config.fetchImpl ?? fetch;
+
+  return {
+    async evaluate({ prompt, referenceAnswer, studentAnswer }) {
+      const state = [
+        `Question: ${prompt}`,
+        `Reference Answer: ${referenceAnswer}`,
+        `Student Group Answer: ${studentAnswer}`,
+      ].join('\n');
+
+      const res = await fetchImpl(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: 'jev-latest',
+          state,
+          questions: {
+            is_correct: {
+              type: 'noul',
+              instructions:
+                'Is the student group answer factually correct compared to the reference answer?',
+            },
+            accuracy: {
+              type: 'score',
+              min: 0,
+              max: 1,
+              instructions:
+                'Rate how completely and accurately the student group answer matches the reference answer from 0 to 1.',
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Jev API error: HTTP ${res.status}`);
+      }
+
+      const data = (await res.json()) as {
+        results?: Record<string, Record<string, unknown>>;
+        answers?: Record<string, Record<string, unknown>>;
+      };
+      const container = data.results ?? data.answers;
+      const confidence = extractNumber(container?.is_correct, ['probability', 'confidence', 'value', 'score']);
+      const accuracyScore = extractNumber(container?.accuracy, ['score', 'value', 'probability']);
+
+      if (confidence === null || accuracyScore === null) {
+        throw new Error('Jev API returned malformed grading payload');
+      }
+
+      return {
+        confidence: clamp01(confidence),
+        accuracyScore: clamp01(accuracyScore),
+      };
+    },
+  };
+}
+
+const STOP_WORDS = new Set(['the', 'a', 'an', 'is', 'are', 'to', 'of', 'in', 'and', 'or', 'for', 'it', 'that', 'with', 'as', 'by', 'on', 'be']);
+
+function tokenize(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 1 && !STOP_WORDS.has(w))
+  );
+}
+
+export function createStubJevClient(): JevClient {
+  return {
+    async evaluate({ referenceAnswer, studentAnswer }) {
+      const refTokens = tokenize(referenceAnswer);
+      const stuTokens = tokenize(studentAnswer);
+      if (refTokens.size === 0 || stuTokens.size === 0) {
+        return { confidence: 0, accuracyScore: 0 };
+      }
+      let overlap = 0;
+      for (const token of refTokens) {
+        if (stuTokens.has(token)) overlap++;
+      }
+      const recall = overlap / refTokens.size;
+      const precision = overlap / stuTokens.size;
+      const f1 = recall + precision > 0 ? (2 * recall * precision) / (recall + precision) : 0;
+      const accuracyScore = clamp01(Number(Math.max(recall, f1).toFixed(2)));
+      const confidence = clamp01(Number((accuracyScore >= 0.4 ? Math.min(1, accuracyScore + 0.25) : accuracyScore).toFixed(2)));
+      return { confidence, accuracyScore };
+    },
+  };
+}
+
+export function getDefaultJevClient(): JevClient {
+  const mode = process.env.JEV_MODE?.trim().toLowerCase();
+  if (mode === 'fail') {
+    return {
+      async evaluate() {
+        throw new Error('Jev simulated failure (JEV_MODE=fail)');
+      },
+    };
+  }
+  const apiKey = process.env.JEV_API_KEY?.trim();
+  if (mode === 'stub' || !apiKey) {
+    return createStubJevClient();
+  }
+  return createHttpJevClient({
+    apiKey,
+    apiUrl: process.env.JEV_API_URL?.trim() || DEFAULT_JEV_URL,
+  });
+}
