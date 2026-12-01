@@ -1,5 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
+import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
+import { db } from '@/db';
+import { games } from '@/db/schema';
 import {
   advancePhase,
   assignGroups,
@@ -213,6 +216,15 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
       .rejects.toMatchObject({ code: 'QUIZ_LOCKED' });
     await expect(deleteQuiz(instructorId, quiz.id)).rejects.toMatchObject({ code: 'QUIZ_LOCKED' });
 
+    // Another instructor targeting an active quiz gets NOT_FOUND (does not leak QUIZ_LOCKED)
+    const otherInstructorId = await createInstructor('other');
+    await expect(
+      updateQuiz(otherInstructorId, quiz.id, {
+        title: 'Cross Tenant',
+        questions: [{ question: 'Q', correctAnswer: 'A', timeLimitSeconds: 30 }],
+      })
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
     const s1 = await joinGame(game.pin, 'Nova');
     const s2 = await joinGame(game.pin, 'Orion');
     const s3 = await joinGame(game.pin, 'Lyra');
@@ -266,5 +278,38 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
     // End game -> quiz unlocks and can now be deleted (Req 2.7-2.8)
     await endGame(instructorId, game.id);
     await deleteQuiz(instructorId, quiz.id);
+  });
+
+  it('commits QUESTION_CLOSED and revealed_answer when a submission arrives after the time limit expires', async () => {
+    const instructorId = await createInstructor('expired');
+    const quiz = await createQuiz(instructorId, {
+      title: 'Expiry Test',
+      questions: [
+        {
+          question: 'What is the boiling point of water at sea level?',
+          correctAnswer: '100 degrees Celsius',
+          timeLimitSeconds: 30,
+        },
+      ],
+    });
+
+    const game = await createGame(instructorId, quiz.id, 2);
+    const s1 = await joinGame(game.pin, 'Sol');
+    await assignGroups(instructorId, game.id);
+    await openNextQuestion(instructorId, game.id);
+
+    // Backdate questionOpenedAt beyond the 30s limit so the question is expired
+    await db
+      .update(games)
+      .set({ questionOpenedAt: new Date(Date.now() - 35_000) })
+      .where(eq(games.id, game.id));
+
+    const claims = await verifyStudentToken(s1.token);
+    await expect(submitAnswer(claims, '100 C')).rejects.toMatchObject({ code: 'QUESTION_CLOSED' });
+
+    const snap = await getGameSnapshot({ actor: 'instructor', instructorId }, game.id);
+    expect(snap.game.phase).toBe('QUESTION_CLOSED');
+    expect(snap.game.revealed_answer).toBe('100 degrees Celsius');
+    expect(snap.answers).toHaveLength(0);
   });
 });

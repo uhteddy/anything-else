@@ -346,7 +346,7 @@ export async function submitAnswer(student: StudentTokenClaims, rawText: string)
     throw new GameError('INVALID_INPUT', 'Answer cannot be empty.', 400);
   }
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [game] = await tx
       .select()
       .from(games)
@@ -387,7 +387,7 @@ export async function submitAnswer(student: StudentTokenClaims, rawText: string)
         .update(games)
         .set({ phase: 'QUESTION_CLOSED', revealedAnswer: currentQuestion.correctAnswer })
         .where(eq(games.id, game.id));
-      throw new GameError('QUESTION_CLOSED', 'Time is up for this question.', 409);
+      return { expired: true as const };
     }
 
     let inserted: typeof groupAnswers.$inferSelect;
@@ -438,10 +438,20 @@ export async function submitAnswer(student: StudentTokenClaims, rawText: string)
     }
 
     return {
+      expired: false as const,
       answer: toAnswerRow(inserted),
       autoClosed,
     };
   });
+
+  if (result.expired) {
+    throw new GameError('QUESTION_CLOSED', 'Time is up for this question.', 409);
+  }
+
+  return {
+    answer: result.answer,
+    autoClosed: result.autoClosed,
+  };
 }
 
 export async function gradeAnswerWithJev(

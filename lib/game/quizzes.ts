@@ -129,9 +129,6 @@ export async function updateQuiz(
   input: { title: string; questions: QuizQuestionInput[] }
 ): Promise<QuizWithQuestions> {
   const { cleanTitle, normalized } = validateQuizInput(input.title, input.questions);
-  if (await isQuizLocked(quizId)) {
-    throw new GameError('QUIZ_LOCKED', 'Cannot edit a quiz while a live game is using it.', 409);
-  }
 
   return db.transaction(async (tx) => {
     const [existing] = await tx
