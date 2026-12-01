@@ -37,8 +37,9 @@ export async function verifyStudentToken(
   token: string,
   secret?: string
 ): Promise<StudentTokenClaims> {
+  const secretKey = getJwtSecret(secret);
   try {
-    const { payload } = await jwtVerify(token, getJwtSecret(secret), {
+    const { payload } = await jwtVerify(token, secretKey, {
       algorithms: ['HS256'],
       audience: 'authenticated',
     });

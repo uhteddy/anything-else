@@ -131,7 +131,7 @@ export function useGameSession(gameId: string, studentToken?: string | null) {
     };
 
     const channel = supabase
-      .channel(`game:${gameId}`)
+      .channel(`game:${gameId}:${crypto.randomUUID()}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "games", filter: `id=eq.${gameId}` },
@@ -189,6 +189,9 @@ export function useGameSession(gameId: string, studentToken?: string | null) {
     return () => {
       cancelled = true;
       void supabase.removeChannel(channel);
+      if (studentToken) {
+        void supabase.realtime.disconnect();
+      }
     };
   }, [activeKey, gameId, studentToken]);
 

@@ -312,4 +312,86 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
     expect(snap.game.revealed_answer).toBe('100 degrees Celsius');
     expect(snap.answers).toHaveLength(0);
   });
+
+  it('does not mutate answers or group scores when gradeAnswerWithJev finishes after endGame', async () => {
+    const instructorId = await createInstructor('post-finish-jev');
+    const quiz = await createQuiz(instructorId, {
+      title: 'Post-Finish Guard Test',
+      questions: [
+        {
+          question: 'What gas do plants release during photosynthesis?',
+          correctAnswer: 'Oxygen',
+          timeLimitSeconds: 60,
+        },
+      ],
+    });
+
+    const game = await createGame(instructorId, quiz.id, 2);
+    const s1 = await joinGame(game.pin, 'Ivy');
+    const s2 = await joinGame(game.pin, 'Jude');
+    const s3 = await joinGame(game.pin, 'Kira');
+    await assignGroups(instructorId, game.id);
+    await openNextQuestion(instructorId, game.id);
+
+    const openSnap = await getGameSnapshot({ actor: 'instructor', instructorId }, game.id);
+    const byId = new Map([s1, s2, s3].map((s) => [s.playerId, s]));
+    const pG0 = openSnap.players.find((p) => p.group_id === openSnap.groups[0]!.id)!;
+    const pG1 = openSnap.players.find((p) => p.group_id === openSnap.groups[1]!.id)!;
+    const sub1 = await submitAnswer(await verifyStudentToken(byId.get(pG0.id)!.token), 'Oxygen');
+    const sub2 = await submitAnswer(await verifyStudentToken(byId.get(pG1.id)!.token), 'Oxygen');
+
+    // 1. In-flight race: endGame completes while both a succeeding and failing Jev evaluation are running
+    let entered = 0;
+    let release!: () => void;
+    const bothEntered = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const waitBothAndEnd = async () => {
+      entered += 1;
+      if (entered === 2) {
+        await endGame(instructorId, game.id);
+        release();
+      } else {
+        await bothEntered;
+      }
+    };
+
+    await Promise.all([
+      gradeAnswerWithJev(sub1.answer.id, {
+        async evaluate() {
+          await waitBothAndEnd();
+          return { confidence: 0.99, accuracyScore: 1.0 };
+        },
+      }),
+      gradeAnswerWithJev(sub2.answer.id, {
+        async evaluate() {
+          await waitBothAndEnd();
+          throw new Error('ECONNREFUSED');
+        },
+      }),
+    ]);
+
+    // 2. Post-finish Jev calls must also leave state untouched
+    await gradeAnswerWithJev(sub1.answer.id, {
+      async evaluate() {
+        return { confidence: 0.99, accuracyScore: 1.0 };
+      },
+    });
+    await gradeAnswerWithJev(sub2.answer.id, {
+      async evaluate() {
+        throw new Error('ECONNREFUSED');
+      },
+    });
+
+    const finalSnap = await getGameSnapshot({ actor: 'instructor', instructorId }, game.id);
+    expect(finalSnap.game.phase).toBe('FINISHED');
+    for (const answerId of [sub1.answer.id, sub2.answer.id]) {
+      const ans = finalSnap.answers.find((a) => a.id === answerId)!;
+      expect(ans.grading_status).toBe('PENDING');
+      expect(ans.graded_by).toBeNull();
+      expect(ans.points).toBe(0);
+      const grp = finalSnap.groups.find((g) => g.id === ans.group_id)!;
+      expect(grp.total_points).toBe(0);
+    }
+  });
 });

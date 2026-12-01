@@ -462,7 +462,7 @@ export async function gradeAnswerWithJev(
     .select({
       answer: groupAnswers,
       question: questions,
-      timeLimit: games.questionTimeLimitSeconds,
+      gamePhase: games.phase,
     })
     .from(groupAnswers)
     .innerJoin(games, eq(games.id, groupAnswers.gameId))
@@ -470,7 +470,14 @@ export async function gradeAnswerWithJev(
     .where(eq(groupAnswers.id, answerId))
     .limit(1);
 
-  if (!context || context.answer.gradingStatus !== 'PENDING' || !context.question) return;
+  if (
+    !context ||
+    context.gamePhase === 'FINISHED' ||
+    context.answer.gradingStatus !== 'PENDING' ||
+    !context.question
+  ) {
+    return;
+  }
 
   try {
     const evaluation = await jevClient.evaluate({
@@ -488,6 +495,13 @@ export async function gradeAnswerWithJev(
     });
 
     await db.transaction(async (tx) => {
+      const [game] = await tx
+        .select({ id: games.id, phase: games.phase })
+        .from(games)
+        .where(eq(games.id, context.answer.gameId))
+        .for('update');
+      if (!game || game.phase === 'FINISHED') return;
+
       const [fresh] = await tx
         .select()
         .from(groupAnswers)
@@ -510,10 +524,19 @@ export async function gradeAnswerWithJev(
       await recalcGroupTotal(tx, fresh.groupId);
     });
   } catch {
-    await db
-      .update(groupAnswers)
-      .set({ gradingStatus: 'NEEDS_MANUAL' })
-      .where(and(eq(groupAnswers.id, answerId), eq(groupAnswers.gradingStatus, 'PENDING')));
+    await db.transaction(async (tx) => {
+      const [game] = await tx
+        .select({ id: games.id, phase: games.phase })
+        .from(games)
+        .where(eq(games.id, context.answer.gameId))
+        .for('update');
+      if (!game || game.phase === 'FINISHED') return;
+
+      await tx
+        .update(groupAnswers)
+        .set({ gradingStatus: 'NEEDS_MANUAL' })
+        .where(and(eq(groupAnswers.id, answerId), eq(groupAnswers.gradingStatus, 'PENDING')));
+    });
   }
 }
 

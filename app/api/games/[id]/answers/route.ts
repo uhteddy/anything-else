@@ -1,5 +1,5 @@
 import { after, NextResponse } from 'next/server';
-import { errorResponse, requireStudent } from '@/lib/api/http';
+import { errorResponse, parseJson, requireStudent } from '@/lib/api/http';
 import { gradeAnswerWithJev, submitAnswer } from '@/lib/game/engine';
 import { GameError } from '@/lib/game/errors';
 
@@ -13,8 +13,11 @@ export async function POST(request: Request, { params }: RouteContext) {
       throw new GameError('UNAUTHORIZED', 'Token does not match this game.', 403);
     }
 
-    const body = await request.json();
-    const { answer, autoClosed } = await submitAnswer(student, String(body?.answerText ?? ''));
+    const body = await parseJson(request);
+    if (typeof body.answerText !== 'string') {
+      throw new GameError('INVALID_INPUT', 'Answer must be a string.', 400);
+    }
+    const { answer, autoClosed } = await submitAnswer(student, body.answerText);
 
     after(() => gradeAnswerWithJev(answer.id));
 

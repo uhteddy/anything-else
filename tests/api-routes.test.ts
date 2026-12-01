@@ -4,6 +4,8 @@ import { POST as actionRoute } from '@/app/api/games/[id]/action/route';
 import { POST as submitAnswerRoute } from '@/app/api/games/[id]/answers/route';
 import { GET as getGameRoute } from '@/app/api/games/[id]/route';
 import { POST as joinRoute } from '@/app/api/games/join/route';
+import { GET as getQuizRoute } from '@/app/api/quizzes/[id]/route';
+import { POST as createQuizRoute } from '@/app/api/quizzes/route';
 import { signIn } from '@/lib/auth';
 import { assignGroups, createGame, openNextQuestion } from '@/lib/game/engine';
 import { createQuiz } from '@/lib/game/quizzes';
@@ -194,5 +196,64 @@ describe('Game HTTP Route Handlers', () => {
     expect(ansRes.status).toBe(201);
     expect(afterCallbacks).toHaveLength(1);
     await afterCallbacks[0]();
+
+    // 8. Input validation regressions: malformed JSON, non-object JSON, non-UUID id, non-string join/quiz fields -> 400
+    const malformedJsonRes = await joinRoute(
+      new Request('http://localhost/api/games/join', {
+        method: 'POST',
+        body: '{not-valid-json',
+      })
+    );
+    expect(malformedJsonRes.status).toBe(400);
+
+    const nonObjectJsonRes = await joinRoute(
+      new Request('http://localhost/api/games/join', {
+        method: 'POST',
+        body: 'null',
+      })
+    );
+    expect(nonObjectJsonRes.status).toBe(400);
+
+    const nullUsernameRes = await joinRoute(
+      new Request('http://localhost/api/games/join', {
+        method: 'POST',
+        body: JSON.stringify({ pin: game.pin, username: null }),
+      })
+    );
+    expect(nullUsernameRes.status).toBe(400);
+
+    const nonUuidGameRes = await getGameRoute(
+      new Request('http://localhost/api/games/not-a-uuid'),
+      { params: Promise.resolve({ id: 'not-a-uuid' }) }
+    );
+    expect(nonUuidGameRes.status).toBe(400);
+
+    const nonUuidQuizRes = await getQuizRoute(
+      new Request('http://localhost/api/quizzes/not-a-uuid'),
+      { params: Promise.resolve({ id: 'not-a-uuid' }) }
+    );
+    expect(nonUuidQuizRes.status).toBe(400);
+
+    const nonStringQuizTitleRes = await createQuizRoute(
+      new Request('http://localhost/api/quizzes', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: 123,
+          questions: [{ question: 'Valid?', correctAnswer: 'Yes', timeLimitSeconds: 30 }],
+        }),
+      })
+    );
+    expect(nonStringQuizTitleRes.status).toBe(400);
+
+    const nonStringQuestionRes = await createQuizRoute(
+      new Request('http://localhost/api/quizzes', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: 'Bad Question Fields',
+          questions: [{ question: 42, correctAnswer: null, timeLimitSeconds: 30 }],
+        }),
+      })
+    );
+    expect(nonStringQuestionRes.status).toBe(400);
   });
 });

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { errorResponse, requireInstructor } from '@/lib/api/http';
+import { errorResponse, parseJson, requireInstructor } from '@/lib/api/http';
 import {
   advancePhase,
   assignGroups,
@@ -17,9 +17,9 @@ export async function POST(request: Request, { params }: RouteContext) {
   try {
     const instructorId = await requireInstructor();
     const { id: gameId } = await params;
-    const body = await request.json();
+    const body = await parseJson(request);
 
-    switch (body?.type) {
+    switch (body.type) {
       case 'assign_groups': {
         const game = await assignGroups(
           instructorId,

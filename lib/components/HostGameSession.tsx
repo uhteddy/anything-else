@@ -53,11 +53,14 @@ export default function HostGameSession({ gameId }: { gameId: string }) {
     [gameId, refresh]
   );
 
+  const gamePhase = game?.phase;
+  const currentQuestionIndex = game?.current_question_index;
+
   // Auto-close question when countdown hits 0
   useEffect(() => {
-    if (!game || game.phase !== "QUESTION_OPEN") return;
-    if (remaining === 0 && autoClosedQuestionRef.current !== game.current_question_index) {
-      autoClosedQuestionRef.current = game.current_question_index;
+    if (gamePhase !== "QUESTION_OPEN" || currentQuestionIndex === undefined) return;
+    if (remaining === 0 && autoClosedQuestionRef.current !== currentQuestionIndex) {
+      autoClosedQuestionRef.current = currentQuestionIndex;
       let active = true;
       void (async () => {
         try {
@@ -80,7 +83,7 @@ export default function HostGameSession({ gameId }: { gameId: string }) {
         active = false;
       };
     }
-  }, [remaining, game, gameId, refresh]);
+  }, [remaining, gamePhase, currentQuestionIndex, gameId, refresh]);
 
   if (loading) {
     return (

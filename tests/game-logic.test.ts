@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GROUP_COLORS } from '@/lib/game/constants';
+import { GameError } from '@/lib/game/errors';
 import { assignBalancedGroups } from '@/lib/game/grouping';
 import { calculatePoints, isVerdictCorrect } from '@/lib/game/scoring';
 import { canTransition } from '@/lib/game/stateMachine';
@@ -90,5 +91,26 @@ describe('Student Scoped JWT', () => {
       { secret }
     );
     await expect(verifyStudentToken(token, 'wrong-secret-key-with-32-characters-min')).rejects.toThrow();
+  });
+
+  it('propagates a non-GameError when JWT secret is missing or too short', async () => {
+    const token = await signStudentToken(
+      { gameId: '11111111-1111-1111-1111-111111111111', playerId: '22222222-2222-2222-2222-222222222222' },
+      { secret }
+    );
+
+    const shortErr = await verifyStudentToken(token, 'short').catch((e: unknown) => e);
+    expect(shortErr).toBeInstanceOf(Error);
+    expect(shortErr).not.toBeInstanceOf(GameError);
+
+    const prev = process.env.SUPABASE_JWT_SECRET;
+    delete process.env.SUPABASE_JWT_SECRET;
+    try {
+      const missingErr = await verifyStudentToken(token).catch((e: unknown) => e);
+      expect(missingErr).toBeInstanceOf(Error);
+      expect(missingErr).not.toBeInstanceOf(GameError);
+    } finally {
+      if (prev !== undefined) process.env.SUPABASE_JWT_SECRET = prev;
+    }
   });
 });

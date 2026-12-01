@@ -4,7 +4,10 @@ import { games, questions, questionSet } from '@/db/schema';
 import { GameError } from './errors';
 import type { QuizQuestionInput, QuizSummaryRow, QuizWithQuestions } from './types';
 
-function validateQuizInput(title: string, items: QuizQuestionInput[]) {
+function validateQuizInput(title: unknown, items: unknown) {
+  if (typeof title !== 'string') {
+    throw new GameError('INVALID_INPUT', 'Quiz title must be a string.', 400);
+  }
   const cleanTitle = title.trim();
   if (!cleanTitle) {
     throw new GameError('INVALID_INPUT', 'Quiz title cannot be empty.', 400);
@@ -13,16 +16,29 @@ function validateQuizInput(title: string, items: QuizQuestionInput[]) {
     throw new GameError('INVALID_INPUT', 'A quiz must contain between 1 and 50 questions.', 400);
   }
   const normalized = items.map((q, idx) => {
-    const prompt = q.question?.trim() ?? '';
-    const answer = q.correctAnswer?.trim() ?? '';
-    const limit = q.timeLimitSeconds ?? 30;
+    if (
+      !q ||
+      typeof q !== 'object' ||
+      typeof (q as { question?: unknown }).question !== 'string' ||
+      typeof (q as { correctAnswer?: unknown }).correctAnswer !== 'string'
+    ) {
+      throw new GameError(
+        'INVALID_INPUT',
+        `Question ${idx + 1} must include string prompt and reference answer.`,
+        400
+      );
+    }
+    const item = q as { question: string; correctAnswer: string; timeLimitSeconds?: unknown };
+    const prompt = item.question.trim();
+    const answer = item.correctAnswer.trim();
+    const limit = item.timeLimitSeconds ?? 30;
     if (!prompt) {
       throw new GameError('INVALID_INPUT', `Question ${idx + 1} prompt cannot be empty.`, 400);
     }
     if (!answer) {
       throw new GameError('INVALID_INPUT', `Question ${idx + 1} reference answer cannot be empty.`, 400);
     }
-    if (!Number.isInteger(limit) || limit < 30 || limit > 300) {
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 30 || limit > 300) {
       throw new GameError('INVALID_INPUT', `Question ${idx + 1} time limit must be 30–300 seconds.`, 400);
     }
     return { question: prompt, correctAnswer: answer, timeLimitSeconds: limit, position: idx };
