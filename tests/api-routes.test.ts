@@ -1,10 +1,24 @@
 import { createClient } from '@supabase/supabase-js';
-import { afterAll, describe, expect, it, vi } from 'vitest';
-import { POST as joinRoute } from '@/app/api/games/join/route';
-import { GET as getGameRoute } from '@/app/api/games/[id]/route';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { POST as actionRoute } from '@/app/api/games/[id]/action/route';
 import { POST as submitAnswerRoute } from '@/app/api/games/[id]/answers/route';
+import { GET as getGameRoute } from '@/app/api/games/[id]/route';
+import { POST as joinRoute } from '@/app/api/games/join/route';
+import { signIn } from '@/lib/auth';
 import { assignGroups, createGame, openNextQuestion } from '@/lib/game/engine';
 import { createQuiz } from '@/lib/game/quizzes';
+
+const cookieJar = new Map<string, string>();
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    getAll: () =>
+      Array.from(cookieJar.entries()).map(([name, value]) => ({ name, value })),
+    set: (name: string, value: string) => {
+      if (value) cookieJar.set(name, value);
+      else cookieJar.delete(name);
+    },
+  }),
+}));
 
 const afterCallbacks: Array<() => Promise<void> | void> = [];
 vi.mock('next/server', async () => {
@@ -25,14 +39,18 @@ describe('Game HTTP Route Handlers', () => {
   );
   const createdUsers: string[] = [];
 
+  beforeEach(() => cookieJar.clear());
+
   afterAll(async () => {
     await Promise.all(createdUsers.map((id) => admin.auth.admin.deleteUser(id)));
   });
 
   it('validates PIN, issues student JWT, serves snapshot, and accepts answer submission', async () => {
+    const email = `api-${Date.now()}@example.com`;
+    const password = 'StrongPassword123!';
     const { data } = await admin.auth.admin.createUser({
-      email: `api-${Date.now()}@example.com`,
-      password: 'StrongPassword123!',
+      email,
+      password,
       email_confirm: true,
     });
     const instructorId = data.user!.id;
@@ -84,7 +102,83 @@ describe('Game HTTP Route Handlers', () => {
     const snap = await snapRes.json();
     expect(snap.game.pin).toBe(game.pin);
 
-    // 5. Assign groups + open Q1 -> submit answer returns 201 and queues after() grading
+    // 5. Auth boundaries on answer submission (401 missing/invalid token, 403 cross-game)
+    const missingAuthRes = await submitAnswerRoute(
+      new Request(`http://localhost/api/games/${game.id}/answers`, {
+        method: 'POST',
+        body: JSON.stringify({ answerText: 'Paris' }),
+      }),
+      { params: Promise.resolve({ id: game.id }) }
+    );
+    expect(missingAuthRes.status).toBe(401);
+
+    const invalidAuthRes = await submitAnswerRoute(
+      new Request(`http://localhost/api/games/${game.id}/answers`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer not-a-valid-jwt' },
+        body: JSON.stringify({ answerText: 'Paris' }),
+      }),
+      { params: Promise.resolve({ id: game.id }) }
+    );
+    expect(invalidAuthRes.status).toBe(401);
+
+    const otherGame = await createGame(instructorId, quiz.id, 2);
+    const crossGameRes = await submitAnswerRoute(
+      new Request(`http://localhost/api/games/${otherGame.id}/answers`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ answerText: 'Paris' }),
+      }),
+      { params: Promise.resolve({ id: otherGame.id }) }
+    );
+    expect(crossGameRes.status).toBe(403);
+
+    // 6. Instructor action route rejects unauthenticated calls (401) and invalid payloads (400)
+    const unauthActionRes = await actionRoute(
+      new Request(`http://localhost/api/games/${game.id}/action`, {
+        method: 'POST',
+        body: JSON.stringify({ type: 'start' }),
+      }),
+      { params: Promise.resolve({ id: game.id }) }
+    );
+    expect(unauthActionRes.status).toBe(401);
+
+    const { error: signInError } = await signIn(email, password);
+    expect(signInError).toBeNull();
+
+    const unknownActionRes = await actionRoute(
+      new Request(`http://localhost/api/games/${game.id}/action`, {
+        method: 'POST',
+        body: JSON.stringify({ type: 'nonexistent_action' }),
+      }),
+      { params: Promise.resolve({ id: game.id }) }
+    );
+    expect(unknownActionRes.status).toBe(400);
+
+    const badBoolGradeRes = await actionRoute(
+      new Request(`http://localhost/api/games/${game.id}/action`, {
+        method: 'POST',
+        body: JSON.stringify({ type: 'manual_grade', answerId: 'ans-1', isCorrect: 'false' }),
+      }),
+      { params: Promise.resolve({ id: game.id }) }
+    );
+    expect(badBoolGradeRes.status).toBe(400);
+
+    const badScoreGradeRes = await actionRoute(
+      new Request(`http://localhost/api/games/${game.id}/action`, {
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'manual_grade',
+          answerId: 'ans-1',
+          isCorrect: true,
+          accuracyScore: 'bad',
+        }),
+      }),
+      { params: Promise.resolve({ id: game.id }) }
+    );
+    expect(badScoreGradeRes.status).toBe(400);
+
+    // 7. Assign groups + open Q1 -> submit answer returns 201 and queues after() grading
     await assignGroups(instructorId, game.id);
     await openNextQuestion(instructorId, game.id);
     afterCallbacks.length = 0;
