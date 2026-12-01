@@ -1,0 +1,270 @@
+import { createClient } from '@supabase/supabase-js';
+import { afterAll, describe, expect, it } from 'vitest';
+import {
+  advancePhase,
+  assignGroups,
+  closeQuestion,
+  createGame,
+  endGame,
+  getGameSnapshot,
+  gradeAnswerWithJev,
+  gradeManually,
+  joinGame,
+  openNextQuestion,
+  submitAnswer,
+} from '@/lib/game/engine';
+import { GameError } from '@/lib/game/errors';
+import type { JevClient } from '@/lib/game/jev';
+import { createQuiz, deleteQuiz, updateQuiz } from '@/lib/game/quizzes';
+import { verifyStudentToken } from '@/lib/game/token';
+
+describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
+  const admin = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PRIVATE_SUPABASE_SECRET_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+  const createdUsers: string[] = [];
+
+  async function createInstructor(tag: string) {
+    const email = `e2e-${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+    const { data, error } = await admin.auth.admin.createUser({
+      email,
+      password: 'StrongPassword123!',
+      email_confirm: true,
+    });
+    if (error || !data.user) throw error ?? new Error('Failed to create instructor');
+    createdUsers.push(data.user.id);
+    return data.user.id;
+  }
+
+  afterAll(async () => {
+    await Promise.all(createdUsers.map((id) => admin.auth.admin.deleteUser(id)));
+  });
+
+  it('runs full game loop with live Realtime replication, 1-answer-per-group concurrency lock, and Jev scoring', async () => {
+    const instructorId = await createInstructor('happy');
+    const quiz = await createQuiz(instructorId, {
+      title: 'Biology Live',
+      questions: [
+        {
+          question: 'Why do plants need sunlight?',
+          correctAnswer: 'Photosynthesis converts water and CO2 into glucose and oxygen.',
+          timeLimitSeconds: 60,
+        },
+        {
+          question: 'What organelle makes ATP?',
+          correctAnswer: 'Mitochondria generate ATP via cellular respiration.',
+          timeLimitSeconds: 45,
+        },
+      ],
+    });
+
+    const game = await createGame(instructorId, quiz.id, 2);
+    expect(game.pin).toMatch(/^\d{6}$/);
+    expect(game.phase).toBe('LOBBY');
+
+    // 4 students join and receive scoped JWTs
+    const s1 = await joinGame(game.pin, 'Alice');
+    const s2 = await joinGame(game.pin, 'Bob');
+    const s3 = await joinGame(game.pin, 'Cara');
+    const s4 = await joinGame(game.pin, 'Dan');
+
+    // Duplicate username in LOBBY is rejected (Req 4.1.3)
+    await expect(joinGame(game.pin, 'alice')).rejects.toMatchObject({ code: 'USERNAME_TAKEN' });
+
+    // Subscribe student 1 via real Supabase Realtime using their scoped JWT
+    const rtClient = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+      {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: { headers: { Authorization: `Bearer ${s1.token}` } },
+      }
+    );
+    await rtClient.realtime.setAuth(s1.token);
+
+    const observedPhases: string[] = [];
+    const channel = rtClient
+      .channel(`test-game-${game.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${game.id}` },
+        (payload) => {
+          observedPhases.push((payload.new as { phase: string }).phase);
+        }
+      );
+
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Realtime subscribe timeout')), 5000);
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
+
+    try {
+      // Assign balanced groups (4 students, size 2 -> 2 groups of 2)
+      await assignGroups(instructorId, game.id);
+      const afterGroups = await getGameSnapshot({ actor: 'instructor', instructorId }, game.id);
+      expect(afterGroups.game.phase).toBe('GROUPING');
+      expect(afterGroups.groups).toHaveLength(2);
+
+      // Open Q1: revealed_answer must remain null (Req 11.1)
+      await openNextQuestion(instructorId, game.id);
+      const s1Claims = await verifyStudentToken(s1.token);
+      const snapQ1 = await getGameSnapshot(s1Claims, game.id);
+      expect(snapQ1.game.phase).toBe('QUESTION_OPEN');
+      expect(snapQ1.game.current_prompt).toBe('Why do plants need sunlight?');
+      expect(snapQ1.game.revealed_answer).toBeNull();
+
+      // Find two teammates in the same group and one player in the other group
+      const group0Id = snapQ1.groups[0].id;
+      const group1Id = snapQ1.groups[1].id;
+      const byId = new Map([s1, s2, s3, s4].map((s) => [s.playerId, s]));
+      const g0Players = snapQ1.players.filter((p) => p.group_id === group0Id).map((p) => byId.get(p.id)!);
+      const g1Player = snapQ1.players.filter((p) => p.group_id === group1Id).map((p) => byId.get(p.id)!)[0];
+
+      // Concurrent teammate submission race: exactly 1 succeeds, 1 gets ALREADY_ANSWERED
+      const claimsA = await verifyStudentToken(g0Players[0].token);
+      const claimsB = await verifyStudentToken(g0Players[1].token);
+      const race = await Promise.allSettled([
+        submitAnswer(claimsA, 'Photosynthesis turns sunlight into glucose.'),
+        submitAnswer(claimsB, 'Photosynthesis second teammate racing click.'),
+      ]);
+      const fulfilled = race.filter((r) => r.status === 'fulfilled');
+      const rejected = race.filter((r) => r.status === 'rejected');
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(GameError);
+      expect(((rejected[0] as PromiseRejectedResult).reason as GameError).code).toBe('ALREADY_ANSWERED');
+
+      // Second group submits -> auto-closes Q1 and reveals reference answer (Req 5.5)
+      const claimsG1 = await verifyStudentToken(g1Player.token);
+      const sub2 = await submitAnswer(claimsG1, 'Wrong guess');
+      expect(sub2.autoClosed).toBe(true);
+
+      // Grade both via injected deterministic Jev client
+      const mockJev: JevClient = {
+        async evaluate({ studentAnswer }) {
+          return studentAnswer.includes('Photosynthesis')
+            ? { confidence: 0.95, accuracyScore: 1.0 }
+            : { confidence: 0.2, accuracyScore: 0.1 };
+        },
+      };
+      const sub1AnswerId = (fulfilled[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof submitAnswer>>>).value.answer.id;
+      await gradeAnswerWithJev(sub1AnswerId, mockJev);
+      await gradeAnswerWithJev(sub2.answer.id, mockJev);
+
+      const closedSnap = await getGameSnapshot(s1Claims, game.id);
+      expect(closedSnap.game.phase).toBe('QUESTION_CLOSED');
+      expect(closedSnap.game.revealed_answer).toContain('Photosynthesis');
+      const g0Score = closedSnap.groups.find((g) => g.id === group0Id)!.total_points;
+      const g1Score = closedSnap.groups.find((g) => g.id === group1Id)!.total_points;
+      expect(g0Score).toBeGreaterThanOrEqual(500);
+      expect(g1Score).toBe(0);
+
+      // Advance to LEADERBOARD -> Q2 -> close -> LEADERBOARD -> FINISHED
+      await advancePhase(instructorId, game.id); // -> LEADERBOARD
+      await advancePhase(instructorId, game.id); // -> Q2 QUESTION_OPEN
+      await closeQuestion(instructorId, game.id); // -> Q2 QUESTION_CLOSED
+      await advancePhase(instructorId, game.id); // -> Q2 LEADERBOARD
+      await advancePhase(instructorId, game.id); // -> FINISHED
+
+      const finalSnap = await getGameSnapshot(s1Claims, game.id);
+      expect(finalSnap.game.phase).toBe('FINISHED');
+
+      // Post-game actions from students are rejected (Req 11.3)
+      await expect(submitAnswer(claimsA, 'Late answer')).rejects.toMatchObject({ code: 'GAME_FINISHED' });
+
+      // Confirm live Realtime events arrived on the student's JWT-authenticated channel
+      const expectedPhases = ['GROUPING', 'QUESTION_OPEN', 'QUESTION_CLOSED', 'FINISHED'];
+      const deadline = Date.now() + 2000;
+      while (
+        Date.now() < deadline &&
+        !expectedPhases.every((phase) => observedPhases.includes(phase))
+      ) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      expect(observedPhases).toContain('GROUPING');
+      expect(observedPhases).toContain('QUESTION_OPEN');
+      expect(observedPhases).toContain('QUESTION_CLOSED');
+      expect(observedPhases).toContain('FINISHED');
+    } finally {
+      await rtClient.removeChannel(channel);
+    }
+  });
+
+  it('handles Jev outage via NEEDS_MANUAL backup grading, instructor override, rejoin, and quiz lock', async () => {
+    const instructorId = await createInstructor('fallback');
+    const quiz = await createQuiz(instructorId, {
+      title: 'Physics Lock Test',
+      questions: [
+        { question: 'State Newton second law.', correctAnswer: 'F = m * a', timeLimitSeconds: 60 },
+      ],
+    });
+
+    const game = await createGame(instructorId, quiz.id, 2);
+
+    // Editing or deleting quiz is blocked while game is active (Req 2.8)
+    await expect(updateQuiz(instructorId, quiz.id, { title: 'Changed', questions: [{ question: 'Q', correctAnswer: 'A', timeLimitSeconds: 30 }] }))
+      .rejects.toMatchObject({ code: 'QUIZ_LOCKED' });
+    await expect(deleteQuiz(instructorId, quiz.id)).rejects.toMatchObject({ code: 'QUIZ_LOCKED' });
+
+    const s1 = await joinGame(game.pin, 'Nova');
+    const s2 = await joinGame(game.pin, 'Orion');
+    const s3 = await joinGame(game.pin, 'Lyra');
+    await assignGroups(instructorId, game.id);
+    await openNextQuestion(instructorId, game.id);
+
+    // Mid-game rejoin restores original player and group (Req 10.3)
+    const rejoined = await joinGame(game.pin, 'nova');
+    expect(rejoined.playerId).toBe(s1.playerId);
+    expect(rejoined.groupId).toBeTruthy();
+
+    const snap = await getGameSnapshot({ actor: 'instructor', instructorId }, game.id);
+    const g0 = snap.groups[0].id;
+    const g1 = snap.groups[1].id;
+    const byId = new Map([s1, s2, s3].map((s) => [s.playerId, s]));
+    const pG0 = snap.players.find((p) => p.group_id === g0)!;
+    const pG1 = snap.players.find((p) => p.group_id === g1)!;
+
+    const subA = await submitAnswer(await verifyStudentToken(byId.get(pG0.id)!.token), 'Force equals mass times acceleration');
+    const subB = await submitAnswer(await verifyStudentToken(byId.get(pG1.id)!.token), 'Energy is mass');
+
+    // Simulate Jev disconnection
+    const failingJev: JevClient = {
+      async evaluate() {
+        throw new Error('ECONNREFUSED');
+      },
+    };
+    await gradeAnswerWithJev(subA.answer.id, failingJev);
+    await gradeAnswerWithJev(subB.answer.id, failingJev);
+
+    // Advancing to LEADERBOARD is blocked while NEEDS_MANUAL answers remain
+    await expect(advancePhase(instructorId, game.id)).rejects.toMatchObject({ code: 'UNGRADED_ANSWERS' });
+
+    // Instructor manually grades both backup answers
+    await gradeManually(instructorId, game.id, subA.answer.id, { isCorrect: true, accuracyScore: 1 });
+    await gradeManually(instructorId, game.id, subB.answer.id, { isCorrect: false });
+
+    const afterManual = await getGameSnapshot({ actor: 'instructor', instructorId }, game.id);
+    const ansA = afterManual.answers.find((a) => a.id === subA.answer.id)!;
+    const ansB = afterManual.answers.find((a) => a.id === subB.answer.id)!;
+    expect(ansA.grading_status).toBe('GRADED');
+    expect(ansA.graded_by).toBe('INSTRUCTOR');
+    expect(ansA.points).toBeGreaterThanOrEqual(500);
+    expect(ansB.points).toBe(0);
+
+    // Instructor overrides answer B to partial credit (Req 6.5) -> group total updates cleanly
+    await gradeManually(instructorId, game.id, subB.answer.id, { isCorrect: true, accuracyScore: 0.5 });
+    const afterOverride = await getGameSnapshot({ actor: 'instructor', instructorId }, game.id);
+    expect(afterOverride.groups.find((g) => g.id === g1)!.total_points).toBeGreaterThan(0);
+
+    // End game -> quiz unlocks and can now be deleted (Req 2.7-2.8)
+    await endGame(instructorId, game.id);
+    await deleteQuiz(instructorId, quiz.id);
+  });
+});
