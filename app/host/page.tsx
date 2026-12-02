@@ -154,48 +154,43 @@ export default function HostDashboard() {
         </section>
 
         {activeGame && (
-          <section
-            aria-label="Active live game"
-            className="flex flex-col justify-between gap-4 rounded-2xl border border-emerald-500/30 bg-base-100 p-5 shadow-sm sm:flex-row sm:items-center"
+          <ArcadeCard
+            accentColor="bg-accent"
+            accentSize="sm"
+            bodyClassName="flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
           >
             <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold tracking-wide text-emerald-700 uppercase">
-                  <span className="size-2 animate-pulse rounded-full bg-emerald-500" />
-                  Live Game
+                <span className="badge badge-success font-extrabold">Live Game</span>
+                <span className="font-mono text-sm font-black tracking-widest">
+                  PIN: {activeGame.pin.slice(0, 3)} {activeGame.pin.slice(3)}
                 </span>
-                <span className="font-mono text-sm font-bold tracking-widest opacity-80">
-                  PIN {activeGame.pin.slice(0, 3)} {activeGame.pin.slice(3)}
-                </span>
-                <span className="badge badge-ghost badge-sm font-semibold">
+                <span className="badge badge-neutral badge-sm font-bold">
                   {activeGame.phase.replace("_", " ")}
                 </span>
               </div>
-              <p className="text-lg font-bold">
+              <p className="text-lg font-black">
                 {activeGame.quizTitle}{" "}
-                <span className="text-sm font-medium opacity-65">
+                <span className="text-sm font-bold opacity-70">
                   · {activeGame.playerCount} {activeGame.playerCount === 1 ? "player" : "players"}
                 </span>
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={`/host/game/${activeGame.id}`}
-                className="btn btn-primary btn-sm font-bold"
-              >
+              <ArcadeButton href={`/host/game/${activeGame.id}`} variant="primary">
                 Resume Game →
-              </Link>
+              </ArcadeButton>
               <button
                 type="button"
-                className="btn btn-error btn-outline btn-sm font-bold"
+                className="btn btn-error btn-outline border-2 font-extrabold"
                 disabled={endingActive}
                 onClick={() => void handleEndActiveGame()}
               >
                 {endingActive ? "Ending…" : "End Game"}
               </button>
             </div>
-          </section>
+          </ArcadeCard>
         )}
 
         {error && <p className="rounded-box bg-error/15 px-4 py-3 font-bold text-error">{error}</p>}
