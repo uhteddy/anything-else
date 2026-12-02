@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createHttpJevClient, createStubJevClient, getDefaultJevClient } from '@/lib/game/jev';
+import {
+  createHttpJevClient,
+  createStubJevClient,
+  getDefaultJevClient,
+  isUsernameAppropriateWithJev,
+} from '@/lib/game/jev';
 
 describe('JevClient', () => {
   afterEach(() => {
@@ -97,5 +102,46 @@ describe('JevClient', () => {
     await expect(
       client.evaluate({ prompt: 'Q', referenceAnswer: 'A', studentAnswer: 'A' })
     ).rejects.toThrow(/simulated/i);
+  });
+
+  it('checkUsername sends classroom context via noul and fails open if Jev is down', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ answers: { is_appropriate: { type: 'noul', noul: 0.96 } } }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ answers: { is_appropriate: { type: 'noul', noul: 0.08 } } }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      );
+
+    const client = createHttpJevClient({ apiKey: 'k', fetchImpl: fetchMock });
+    expect(await client.checkUsername!({ username: 'Alice', existingUsernames: ['Bob'] })).toBe(true);
+    expect(await client.checkUsername!({ username: 'PEEPEEPOO', existingUsernames: ['Bob'] })).toBe(false);
+
+    const body = JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string);
+    expect(body.state).toContain('PEEPEEPOO');
+    expect(body.state).toContain('Bob');
+    expect(body.questions.is_appropriate.type).toBe('noul');
+
+    // Fail-open when Jev throws or is unreachable
+    const failingClient = createHttpJevClient({
+      apiKey: 'k',
+      fetchImpl: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')),
+    });
+    expect(
+      await isUsernameAppropriateWithJev({ username: 'Anything', existingUsernames: [] }, failingClient)
+    ).toBe(true);
+
+    // Stub client blocks standalone & multi-name inappropriate names
+    const stub = createStubJevClient();
+    expect(await stub.checkUsername!({ username: 'Alice', existingUsernames: ['Bob'] })).toBe(true);
+    expect(await stub.checkUsername!({ username: 'PEEPEEPOO', existingUsernames: [] })).toBe(false);
+    expect(await stub.checkUsername!({ username: 'Over', existingUsernames: ['Ben', 'D'] })).toBe(false);
   });
 });

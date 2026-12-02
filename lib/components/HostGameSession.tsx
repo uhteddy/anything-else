@@ -134,14 +134,14 @@ export default function HostGameSession({ gameId }: { gameId: string }) {
                 PIN: {game.pin.slice(0, 3)} {game.pin.slice(3)}
               </div>
               {game.phase !== "FINISHED" && (
-                <ArcadeButton
+                <button
                   type="button"
-                  variant="neutral"
+                  className="btn btn-error btn-outline border-2 font-bold"
                   disabled={busy}
                   onClick={() => void runAction({ type: "end" })}
                 >
                   End Game
-                </ArcadeButton>
+                </button>
               )}
             </div>
           }

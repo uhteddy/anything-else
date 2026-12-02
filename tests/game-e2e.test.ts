@@ -9,6 +9,7 @@ import {
   closeQuestion,
   createGame,
   endGame,
+  getActiveGame,
   getGameSnapshot,
   gradeAnswerWithJev,
   gradeManually,
@@ -484,5 +485,63 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
       await hostClient.removeChannel(channel);
       await hostClient.realtime.disconnect();
     }
+  });
+
+  it('enforces one active game per instructor and moderates lobby usernames with Jev fail-open', async () => {
+    const instructorId = await createInstructor('single-active');
+    const quiz1 = await createQuiz(instructorId, {
+      title: 'Quiz One',
+      questions: [{ question: 'Q1?', correctAnswer: 'A1', timeLimitSeconds: 30 }],
+    });
+    const quiz2 = await createQuiz(instructorId, {
+      title: 'Quiz Two',
+      questions: [{ question: 'Q2?', correctAnswer: 'A2', timeLimitSeconds: 30 }],
+    });
+
+    const game1 = await createGame(instructorId, quiz1.id, 2);
+    expect((await getActiveGame(instructorId))?.id).toBe(game1.id);
+
+    // Starting a second game automatically finishes game1 and unlocks quiz1
+    const game2 = await createGame(instructorId, quiz2.id, 2);
+    expect((await getActiveGame(instructorId))?.id).toBe(game2.id);
+    const g1After = await getGameSnapshot({ actor: 'instructor', instructorId }, game1.id);
+    expect(g1After.game.phase).toBe('FINISHED');
+    await deleteQuiz(instructorId, quiz1.id);
+
+    // Jev username moderation passes existing classroom names as context
+    const seenContexts: Array<{ username: string; existingUsernames: string[] }> = [];
+    const strictJev: JevClient = {
+      async evaluate() {
+        return { confidence: 1, accuracyScore: 1 };
+      },
+      async checkUsername(input) {
+        seenContexts.push(input);
+        return input.username !== 'PEEPEEPOO' && !(input.existingUsernames.includes('Ben') && input.username === 'Dover');
+      },
+    };
+
+    await joinGame(game2.pin, 'Ben', strictJev);
+    await expect(joinGame(game2.pin, 'PEEPEEPOO', strictJev)).rejects.toMatchObject({
+      code: 'INAPPROPRIATE_USERNAME',
+    });
+    await expect(joinGame(game2.pin, 'Dover', strictJev)).rejects.toMatchObject({
+      code: 'INAPPROPRIATE_USERNAME',
+    });
+    expect(seenContexts[2]).toEqual({ username: 'Dover', existingUsernames: ['Ben'] });
+
+    // If Jev is down during join, approve by default (fail-open)
+    const downJev: JevClient = {
+      async evaluate() {
+        throw new Error('down');
+      },
+      async checkUsername() {
+        throw new Error('ECONNREFUSED');
+      },
+    };
+    const fallbackJoined = await joinGame(game2.pin, 'FallbackKid', downJev);
+    expect(fallbackJoined.username).toBe('FallbackKid');
+
+    await endGame(instructorId, game2.id);
+    expect(await getActiveGame(instructorId)).toBeNull();
   });
 });

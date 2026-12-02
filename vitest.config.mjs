@@ -12,7 +12,10 @@ for (const file of ['.env.local', '.env']) {
 export default defineConfig({
   test: {
     environment: 'node',
-    env: process.env,
+    env: {
+      ...process.env,
+      JEV_MODE: 'stub',
+    },
     globals: true,
     include: ['tests/**/*.test.ts'],
   },

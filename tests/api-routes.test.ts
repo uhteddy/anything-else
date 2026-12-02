@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as actionRoute } from '@/app/api/games/[id]/action/route';
 import { POST as submitAnswerRoute } from '@/app/api/games/[id]/answers/route';
 import { GET as getGameRoute } from '@/app/api/games/[id]/route';
+import { GET as getActiveGameRoute } from '@/app/api/games/route';
 import { POST as joinRoute } from '@/app/api/games/join/route';
 import { GET as getQuizRoute } from '@/app/api/quizzes/[id]/route';
 import { POST as createQuizRoute } from '@/app/api/quizzes/route';
@@ -124,14 +125,14 @@ describe('Game HTTP Route Handlers', () => {
     );
     expect(invalidAuthRes.status).toBe(401);
 
-    const otherGame = await createGame(instructorId, quiz.id, 2);
+    const otherGameId = '00000000-0000-0000-0000-000000000000';
     const crossGameRes = await submitAnswerRoute(
-      new Request(`http://localhost/api/games/${otherGame.id}/answers`, {
+      new Request(`http://localhost/api/games/${otherGameId}/answers`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: JSON.stringify({ answerText: 'Paris' }),
       }),
-      { params: Promise.resolve({ id: otherGame.id }) }
+      { params: Promise.resolve({ id: otherGameId }) }
     );
     expect(crossGameRes.status).toBe(403);
 
@@ -147,6 +148,11 @@ describe('Game HTTP Route Handlers', () => {
 
     const { error: signInError } = await signIn(email, password);
     expect(signInError).toBeNull();
+
+    const activeGameRes = await getActiveGameRoute();
+    expect(activeGameRes.status).toBe(200);
+    const activeGameData = await activeGameRes.json();
+    expect(activeGameData.game.id).toBe(game.id);
 
     const unknownActionRes = await actionRoute(
       new Request(`http://localhost/api/games/${game.id}/action`, {

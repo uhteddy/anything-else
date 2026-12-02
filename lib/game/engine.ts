@@ -1,15 +1,22 @@
 import { randomInt } from 'node:crypto';
 import { and, asc, eq, lte, ne, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { gameGroups, gamePlayers, games, groupAnswers, questions, questionSet } from '@/db/schema';
+import { gameGroups, gamePlayers, games, groupAnswers, instructors, questions, questionSet } from '@/db/schema';
 import { JEV_TIMEOUT_MS, MAX_GROUP_SIZE, MIN_GROUP_SIZE, type GamePhase } from './constants';
 import { GameError } from './errors';
 import { assignBalancedGroups } from './grouping';
-import { getDefaultJevClient, type JevClient } from './jev';
+import { getDefaultJevClient, isUsernameAppropriateWithJev, type JevClient } from './jev';
 import { calculatePoints, isVerdictCorrect } from './scoring';
 import { canTransition } from './stateMachine';
 import { signStudentToken, type StudentTokenClaims } from './token';
-import type { GameGroupRow, GamePlayerRow, GameRow, GameSnapshot, GroupAnswerRow } from './types';
+import type {
+  ActiveGameSummary,
+  GameGroupRow,
+  GamePlayerRow,
+  GameRow,
+  GameSnapshot,
+  GroupAnswerRow,
+} from './types';
 
 type Actor = { actor: 'instructor'; instructorId: string } | StudentTokenClaims;
 
@@ -99,6 +106,36 @@ async function recalcGroupTotal(
     .where(eq(gameGroups.id, groupId));
 }
 
+export async function getActiveGame(instructorId: string): Promise<ActiveGameSummary | null> {
+  const [row] = await db
+    .select({
+      id: games.id,
+      pin: games.pin,
+      phase: games.phase,
+      questionSetId: games.questionSetId,
+      quizTitle: questionSet.title,
+      createdAt: games.createdAt,
+      playerCount: sql<number>`count(distinct ${gamePlayers.id})::int`,
+    })
+    .from(games)
+    .leftJoin(questionSet, eq(questionSet.id, games.questionSetId))
+    .leftJoin(gamePlayers, eq(gamePlayers.gameId, games.id))
+    .where(and(eq(games.instructorId, instructorId), ne(games.phase, 'FINISHED')))
+    .groupBy(games.id, questionSet.title)
+    .limit(1);
+
+  if (!row) return null;
+  return {
+    id: row.id,
+    pin: row.pin,
+    phase: row.phase,
+    questionSetId: row.questionSetId,
+    quizTitle: row.quizTitle ?? 'Untitled Quiz',
+    playerCount: row.playerCount,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
 export async function createGame(
   instructorId: string,
   questionSetId: string,
@@ -127,11 +164,25 @@ export async function createGame(
   for (let attempt = 0; attempt < 10; attempt++) {
     const pin = String(randomInt(0, 1_000_000)).padStart(6, '0');
     try {
-      const [created] = await db
-        .insert(games)
-        .values({ pin, instructorId, questionSetId, groupSize, phase: 'LOBBY' })
-        .returning();
-      return toGameRow(created);
+      return await db.transaction(async (tx) => {
+        // Serialize concurrent createGame calls for the same instructor and enforce 1 active game.
+        await tx
+          .select({ id: instructors.id })
+          .from(instructors)
+          .where(eq(instructors.id, instructorId))
+          .for('update');
+
+        await tx
+          .update(games)
+          .set({ phase: 'FINISHED', finishedAt: new Date() })
+          .where(and(eq(games.instructorId, instructorId), ne(games.phase, 'FINISHED')));
+
+        const [created] = await tx
+          .insert(games)
+          .values({ pin, instructorId, questionSetId, groupSize, phase: 'LOBBY' })
+          .returning();
+        return toGameRow(created);
+      });
     } catch (err) {
       if (getPgCode(err) === '23505') continue;
       throw err;
@@ -156,7 +207,11 @@ export async function checkPin(pin: string): Promise<{ gameId: string; phase: Ga
   return { gameId: game.id, phase: game.phase };
 }
 
-export async function joinGame(pin: string, rawUsername: string) {
+export async function joinGame(
+  pin: string,
+  rawUsername: string,
+  jevClient: JevClient = getDefaultJevClient()
+) {
   const cleanPin = pin.trim();
   const username = rawUsername.trim();
   if (!/^\d{6}$/.test(cleanPin)) {
@@ -164,6 +219,39 @@ export async function joinGame(pin: string, rawUsername: string) {
   }
   if (username.length < 2 || username.length > 24) {
     throw new GameError('INVALID_INPUT', 'Username must be between 2 and 24 characters.', 400);
+  }
+
+  // Pre-check LOBBY joins against Jev outside the DB lock so network latency never holds FOR UPDATE.
+  const [preview] = await db
+    .select({ id: games.id, phase: games.phase })
+    .from(games)
+    .where(and(eq(games.pin, cleanPin), ne(games.phase, 'FINISHED')))
+    .limit(1);
+  if (!preview) {
+    throw new GameError('INVALID_PIN', 'No active game found for that PIN.', 404);
+  }
+
+  if (preview.phase === 'LOBBY') {
+    const existingRows = await db
+      .select({ username: gamePlayers.username })
+      .from(gamePlayers)
+      .where(eq(gamePlayers.gameId, preview.id));
+    const existingUsernames = existingRows.map((r) => r.username);
+    if (existingUsernames.some((u) => u.toLowerCase() === username.toLowerCase())) {
+      throw new GameError('USERNAME_TAKEN', 'That username is already taken in this game.', 409);
+    }
+
+    const appropriate = await isUsernameAppropriateWithJev(
+      { username, existingUsernames },
+      jevClient
+    );
+    if (!appropriate) {
+      throw new GameError(
+        'INAPPROPRIATE_USERNAME',
+        'Please choose a school-appropriate nickname.',
+        400
+      );
+    }
   }
 
   const result = await db.transaction(async (tx) => {

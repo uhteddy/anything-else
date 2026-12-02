@@ -154,6 +154,9 @@ export const games = pgTable(
     uniqueIndex('games_active_pin_unique')
       .on(table.pin)
       .where(sql`${table.phase} <> 'FINISHED'`),
+    uniqueIndex('games_one_active_per_instructor')
+      .on(table.instructorId)
+      .where(sql`${table.phase} <> 'FINISHED'`),
     index('games_instructor_idx').on(table.instructorId, table.createdAt),
     index('games_active_question_set_idx')
       .on(table.questionSetId)

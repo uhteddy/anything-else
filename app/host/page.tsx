@@ -7,29 +7,32 @@ import { signOut } from "@/lib/auth";
 import ArcadeButton from "@/lib/components/ArcadeButton";
 import ArcadeCard from "@/lib/components/ArcadeCard";
 import GameSubHeader from "@/lib/components/GameSubHeader";
-import type { QuizSummaryRow } from "@/lib/game/types";
+import type { ActiveGameSummary, QuizSummaryRow } from "@/lib/game/types";
 
 const QUIZ_ACCENT_BARS = ["bg-primary", "bg-secondary", "bg-accent", "bg-info"] as const;
 
 export default function HostDashboard() {
   const router = useRouter();
   const [quizzes, setQuizzes] = useState<QuizSummaryRow[]>([]);
+  const [activeGame, setActiveGame] = useState<ActiveGameSummary | null>(null);
   const [groupSize, setGroupSize] = useState(3);
   const [loading, setLoading] = useState(true);
   const [startingId, setStartingId] = useState<string | null>(null);
+  const [endingActive, setEndingActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetch("/api/quizzes")
-      .then(async (res) => {
-        const data = await res.json();
+    Promise.all([fetch("/api/quizzes"), fetch("/api/games")])
+      .then(async ([quizzesRes, gameRes]) => {
+        const [quizzesData, gameData] = await Promise.all([quizzesRes.json(), gameRes.json()]);
         if (!active) return;
-        if (res.ok) setQuizzes(data.quizzes);
-        else setError(data.error ?? "Could not load quizzes.");
+        if (quizzesRes.ok) setQuizzes(quizzesData.quizzes);
+        else setError(quizzesData.error ?? "Could not load quizzes.");
+        if (gameRes.ok) setActiveGame(gameData.game ?? null);
       })
       .catch(() => {
-        if (active) setError("Could not load quizzes.");
+        if (active) setError("Could not load host dashboard.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -58,6 +61,33 @@ export default function HostDashboard() {
       setError("Failed to create game.");
     } finally {
       setStartingId(null);
+    }
+  }
+
+  async function handleEndActiveGame() {
+    if (!activeGame) return;
+    setError(null);
+    setEndingActive(true);
+    try {
+      const res = await fetch(`/api/games/${activeGame.id}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "end" }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        setError(data.error ?? "Failed to end active game.");
+        return;
+      }
+      const endedQuizId = activeGame.questionSetId;
+      setActiveGame(null);
+      setQuizzes((prev) =>
+        prev.map((q) => (q.id === endedQuizId ? { ...q, isLocked: false } : q))
+      );
+    } catch {
+      setError("Failed to end active game.");
+    } finally {
+      setEndingActive(false);
     }
   }
 
@@ -123,6 +153,51 @@ export default function HostDashboard() {
           </label>
         </section>
 
+        {activeGame && (
+          <section
+            aria-label="Active live game"
+            className="flex flex-col justify-between gap-4 rounded-2xl border border-emerald-500/30 bg-base-100 p-5 shadow-sm sm:flex-row sm:items-center"
+          >
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold tracking-wide text-emerald-700 uppercase">
+                  <span className="size-2 animate-pulse rounded-full bg-emerald-500" />
+                  Live Game
+                </span>
+                <span className="font-mono text-sm font-bold tracking-widest opacity-80">
+                  PIN {activeGame.pin.slice(0, 3)} {activeGame.pin.slice(3)}
+                </span>
+                <span className="badge badge-ghost badge-sm font-semibold">
+                  {activeGame.phase.replace("_", " ")}
+                </span>
+              </div>
+              <p className="text-lg font-bold">
+                {activeGame.quizTitle}{" "}
+                <span className="text-sm font-medium opacity-65">
+                  · {activeGame.playerCount} {activeGame.playerCount === 1 ? "player" : "players"}
+                </span>
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/host/game/${activeGame.id}`}
+                className="btn btn-primary btn-sm font-bold"
+              >
+                Resume Game →
+              </Link>
+              <button
+                type="button"
+                className="btn btn-error btn-outline btn-sm font-bold"
+                disabled={endingActive}
+                onClick={() => void handleEndActiveGame()}
+              >
+                {endingActive ? "Ending…" : "End Game"}
+              </button>
+            </div>
+          </section>
+        )}
+
         {error && <p className="rounded-box bg-error/15 px-4 py-3 font-bold text-error">{error}</p>}
 
         {loading ? (
@@ -165,7 +240,11 @@ export default function HostDashboard() {
                     disabled={startingId === quiz.id || quiz.questionCount === 0}
                     onClick={() => handleStartGame(quiz.id)}
                   >
-                    {startingId === quiz.id ? "Starting…" : "Start Game"}
+                    {startingId === quiz.id
+                      ? "Starting…"
+                      : activeGame
+                        ? "End Current & Start"
+                        : "Start Game"}
                   </ArcadeButton>
                   <div className="flex gap-2">
                     <Link

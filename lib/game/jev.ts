@@ -1,4 +1,4 @@
-import { JEV_TIMEOUT_MS } from './constants';
+import { CONFIDENCE_THRESHOLD, JEV_TIMEOUT_MS } from './constants';
 
 export type JevEvaluateInput = {
   prompt: string;
@@ -11,11 +11,18 @@ export type JevEvaluation = {
   accuracyScore: number;
 };
 
+export type JevUsernameCheckInput = {
+  username: string;
+  existingUsernames: string[];
+};
+
 export interface JevClient {
   evaluate(input: JevEvaluateInput): Promise<JevEvaluation>;
+  checkUsername?(input: JevUsernameCheckInput): Promise<boolean>;
 }
 
 const DEFAULT_JEV_URL = 'https://api.typesafe.ai/v1/systemone';
+const USERNAME_CHECK_TIMEOUT_MS = 4_000;
 const ACCURACY_CRITERIA = [
   'Completely incorrect, irrelevant, or misses the core concept of the reference answer',
   'Partially correct with major gaps or misconceptions',
@@ -103,10 +110,58 @@ export function createHttpJevClient(config: {
         accuracyScore: clamp01(normalizedAccuracy),
       };
     },
+
+    async checkUsername({ username, existingUsernames }) {
+      const state = [
+        `Proposed student nickname: ${username}`,
+        `Other nicknames already in this classroom game: ${existingUsernames.length > 0 ? existingUsernames.join(', ') : '(none)'}`,
+      ].join('\n');
+
+      const res = await fetchImpl(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: 'jev-latest',
+          state,
+          questions: {
+            is_appropriate: {
+              type: 'noul',
+              instructions:
+                'Is this proposed student nickname appropriate for a school classroom, both on its own and when read alongside the other nicknames already in the game?',
+              criteria: {
+                true: 'Normal, respectful, school-appropriate name or playful clean nickname.',
+                false:
+                  'Profanity, toilet humor, sexual innuendo, slurs, harassment, or coordinates with existing nicknames in the game to spell out something inappropriate.',
+              },
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(Math.min(timeoutMs, USERNAME_CHECK_TIMEOUT_MS)),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Jev moderation error: HTTP ${res.status}`);
+      }
+
+      const data = (await res.json()) as {
+        results?: Record<string, Record<string, unknown>>;
+        answers?: Record<string, Record<string, unknown>>;
+      } | null;
+      const container = data?.answers ?? data?.results;
+      const score = extractNumber(container?.is_appropriate, ['noul', 'probability', 'confidence', 'value']);
+      if (score === null) {
+        throw new Error('Jev moderation returned malformed payload');
+      }
+      return score >= CONFIDENCE_THRESHOLD;
+    },
   };
 }
 
 const STOP_WORDS = new Set(['the', 'a', 'an', 'is', 'are', 'to', 'of', 'in', 'and', 'or', 'for', 'it', 'that', 'with', 'as', 'by', 'on', 'be']);
+const STUB_BLOCKED_TERMS = ['peepee', 'poop', 'fuck', 'shit', 'bitch', 'asshole', 'dick', 'cock', 'cunt', 'bendover'];
 
 function tokenize(text: string): Set<string> {
   return new Set(
@@ -137,6 +192,13 @@ export function createStubJevClient(): JevClient {
       const confidence = clamp01(Number((accuracyScore >= 0.4 ? Math.min(1, accuracyScore + 0.25) : accuracyScore).toFixed(2)));
       return { confidence, accuracyScore };
     },
+
+    async checkUsername({ username, existingUsernames }) {
+      const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const clean = normalize(username);
+      const combined = normalize([...existingUsernames, username].join(''));
+      return !STUB_BLOCKED_TERMS.some((term) => clean.includes(term) || combined.includes(term));
+    },
   };
 }
 
@@ -145,6 +207,9 @@ export function getDefaultJevClient(): JevClient {
   if (mode === 'fail') {
     return {
       async evaluate() {
+        throw new Error('Jev simulated failure (JEV_MODE=fail)');
+      },
+      async checkUsername() {
         throw new Error('Jev simulated failure (JEV_MODE=fail)');
       },
     };
@@ -157,4 +222,20 @@ export function getDefaultJevClient(): JevClient {
     apiKey,
     apiUrl: process.env.JEV_API_URL?.trim() || DEFAULT_JEV_URL,
   });
+}
+
+/** Fail-open classroom username check: approves by default if Jev is unavailable. */
+export async function isUsernameAppropriateWithJev(
+  input: JevUsernameCheckInput,
+  jevClient: JevClient = getDefaultJevClient()
+): Promise<boolean> {
+  if (!jevClient.checkUsername) return true;
+  try {
+    return await jevClient.checkUsername(input);
+  } catch (err) {
+    if (process.env.NODE_ENV !== 'test') {
+      console.warn('[Jev] Username check failed; approving by default:', err);
+    }
+    return true;
+  }
 }

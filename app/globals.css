@@ -2,27 +2,31 @@
 
 /*
  * daisyUI component library.
- * "light" is the default theme; "dark" is used automatically when the
- * user's OS prefers a dark color scheme. Override per-subtree with
- * data-theme="light|dark".
+ * "light" is the default theme; override per-subtree with data-theme.
  */
 @plugin "daisyui" {
   themes: light --default;
 }
 
-/*
- * Keep the existing bg-background / text-foreground utilities working by
- * pointing them at the active daisyUI theme colors.
- */
 @theme inline {
   --color-background: var(--color-base-100);
   --color-foreground: var(--color-base-content);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
 body {
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+}
+
+.studio-canvas {
+  background-color: #f6f4ef;
+  background-image:
+    radial-gradient(ellipse 68% 52% at 14% 8%, rgba(245, 158, 11, 0.14), transparent 62%),
+    radial-gradient(ellipse 60% 48% at 88% 12%, rgba(14, 165, 233, 0.13), transparent 60%),
+    radial-gradient(ellipse 55% 45% at 52% 96%, rgba(16, 185, 129, 0.11), transparent 62%),
+    radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
 }
 
 @keyframes arcade-orb-float {
@@ -66,6 +70,48 @@ body {
   }
 }
 
+@keyframes studio-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pin-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-7px, 0, 0);
+  }
+  40% {
+    transform: translate3d(7px, 0, 0);
+  }
+  60% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  80% {
+    transform: translate3d(4px, 0, 0);
+  }
+}
+
+@keyframes pin-pop {
+  0% {
+    transform: scale(0.94);
+  }
+  60% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .animate-arcade-orb-float {
     animation: arcade-orb-float 16s ease-in-out infinite;
@@ -75,5 +121,17 @@ body {
   }
   .animate-arcade-orb-breathe {
     animation: arcade-orb-breathe 14s ease-in-out infinite;
+  }
+  .animate-studio-enter {
+    animation: studio-fade-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .animate-studio-enter-delay {
+    animation: studio-fade-up 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+  }
+  .animate-pin-shake {
+    animation: pin-shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+  .animate-pin-pop {
+    animation: pin-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }

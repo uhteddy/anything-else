@@ -61,6 +61,16 @@ export type GameSnapshot = {
   serverNow: number;
 };
 
+export type ActiveGameSummary = {
+  id: string;
+  pin: string;
+  phase: GamePhase;
+  questionSetId: string | null;
+  quizTitle: string;
+  playerCount: number;
+  createdAt: string;
+};
+
 export type QuizQuestionInput = {
   question: string;
   correctAnswer: string;
