@@ -15,7 +15,6 @@ export default function HostDashboard() {
   const router = useRouter();
   const [quizzes, setQuizzes] = useState<QuizSummaryRow[]>([]);
   const [activeGame, setActiveGame] = useState<ActiveGameSummary | null>(null);
-  const [groupSize, setGroupSize] = useState(3);
   const [loading, setLoading] = useState(true);
   const [startingId, setStartingId] = useState<string | null>(null);
   const [endingActive, setEndingActive] = useState(false);
@@ -49,7 +48,7 @@ export default function HostDashboard() {
       const res = await fetch("/api/games", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questionSetId, groupSize }),
+        body: JSON.stringify({ questionSetId }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -129,28 +128,11 @@ export default function HostDashboard() {
       />
 
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 py-8">
-        <section className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-2">
-            <h1 className="text-4xl font-black tracking-tight sm:text-5xl">Host a Game</h1>
-            <p className="text-lg font-medium opacity-75">
-              Select a quiz to open a live lobby for your class.
-            </p>
-          </div>
-
-          <label className="flex items-center gap-3 rounded-box border-2 border-base-300 bg-base-100 px-4 py-2">
-            <span className="text-sm font-extrabold uppercase">Group Size</span>
-            <select
-              className="select select-sm border-2 border-base-300 font-mono font-black"
-              value={groupSize}
-              onChange={(e) => setGroupSize(Number(e.target.value))}
-            >
-              {[2, 3, 4, 5, 6].map((n) => (
-                <option key={n} value={n}>
-                  {n} students
-                </option>
-              ))}
-            </select>
-          </label>
+        <section className="flex flex-col gap-2">
+          <h1 className="text-4xl font-black tracking-tight sm:text-5xl">Host a Game</h1>
+          <p className="text-lg font-medium opacity-75">
+            Select a quiz to open a live lobby for your class.
+          </p>
         </section>
 
         {activeGame && (
