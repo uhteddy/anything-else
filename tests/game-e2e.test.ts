@@ -12,14 +12,13 @@ import {
   getActiveGame,
   getGameSnapshot,
   gradeAnswerWithJev,
-  gradeManually,
   joinGame,
   openNextQuestion,
   submitAnswer,
 } from '@/lib/game/engine';
 import { GameError } from '@/lib/game/errors';
 import type { JevClient } from '@/lib/game/jev';
-import { createQuestionSet, deleteQuestionSet, updateQuestionSet } from '@/lib/game/questionSets';
+import { createQuestionSet, deleteQuestionSet } from '@/lib/game/questionSets';
 import { verifyStudentToken } from '@/lib/game/token';
 
 describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
