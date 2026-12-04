@@ -200,6 +200,15 @@ export function useGameSession(gameId: string, studentToken?: string | null) {
             });
           }
         )
+        .on(
+          "system",
+          {},
+          (payload: { extension?: string; status?: string }) => {
+            if (payload?.extension === "postgres_changes" && payload?.status === "ok" && !cancelled) {
+              void load();
+            }
+          }
+        )
         .subscribe((status) => {
           if (status === "SUBSCRIBED" && !cancelled) {
             void load();
