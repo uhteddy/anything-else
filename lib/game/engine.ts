@@ -113,7 +113,7 @@ export async function getActiveGame(instructorId: string): Promise<ActiveGameSum
       pin: games.pin,
       phase: games.phase,
       questionSetId: games.questionSetId,
-      quizTitle: questionSet.title,
+      questionSetTitle: questionSet.title,
       createdAt: games.createdAt,
       playerCount: sql<number>`count(distinct ${gamePlayers.id})::int`,
     })
@@ -130,7 +130,7 @@ export async function getActiveGame(instructorId: string): Promise<ActiveGameSum
     pin: row.pin,
     phase: row.phase,
     questionSetId: row.questionSetId,
-    quizTitle: row.quizTitle ?? 'Untitled Quiz',
+    questionSetTitle: row.questionSetTitle ?? 'Untitled Question Set',
     playerCount: row.playerCount,
     createdAt: row.createdAt.toISOString(),
   };

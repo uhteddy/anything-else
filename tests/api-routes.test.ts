@@ -5,11 +5,11 @@ import { POST as submitAnswerRoute } from '@/app/api/games/[id]/answers/route';
 import { GET as getGameRoute } from '@/app/api/games/[id]/route';
 import { GET as getActiveGameRoute } from '@/app/api/games/route';
 import { POST as joinRoute } from '@/app/api/games/join/route';
-import { GET as getQuizRoute } from '@/app/api/quizzes/[id]/route';
-import { POST as createQuizRoute } from '@/app/api/quizzes/route';
+import { GET as getQuestionSetRoute } from '@/app/api/question-sets/[id]/route';
+import { POST as createQuestionSetRoute } from '@/app/api/question-sets/route';
 import { signIn } from '@/lib/auth';
 import { assignGroups, createGame, openNextQuestion } from '@/lib/game/engine';
-import { createQuiz } from '@/lib/game/quizzes';
+import { createQuestionSet } from '@/lib/game/questionSets';
 
 const cookieJar = new Map<string, string>();
 vi.mock('next/headers', () => ({
@@ -59,11 +59,11 @@ describe('Game HTTP Route Handlers', () => {
     const instructorId = data.user!.id;
     createdUsers.push(instructorId);
 
-    const quiz = await createQuiz(instructorId, {
-      title: 'API Quiz',
+    const qs = await createQuestionSet(instructorId, {
+      title: 'API Question Set',
       questions: [{ question: 'Capital of France?', correctAnswer: 'Paris', timeLimitSeconds: 45 }],
     });
-    const game = await createGame(instructorId, quiz.id, 2);
+    const game = await createGame(instructorId, qs.id, 2);
 
     // 1. Invalid PIN returns 404
     const badPinRes = await joinRoute(
@@ -203,7 +203,7 @@ describe('Game HTTP Route Handlers', () => {
     expect(afterCallbacks).toHaveLength(1);
     await afterCallbacks[0]();
 
-    // 8. Input validation regressions: malformed JSON, non-object JSON, non-UUID id, non-string join/quiz fields -> 400
+    // 8. Input validation regressions: malformed JSON, non-object JSON, non-UUID id, non-string join/question-set fields -> 400
     const malformedJsonRes = await joinRoute(
       new Request('http://localhost/api/games/join', {
         method: 'POST',
@@ -234,14 +234,14 @@ describe('Game HTTP Route Handlers', () => {
     );
     expect(nonUuidGameRes.status).toBe(400);
 
-    const nonUuidQuizRes = await getQuizRoute(
-      new Request('http://localhost/api/quizzes/not-a-uuid'),
+    const nonUuidQuestionSetRes = await getQuestionSetRoute(
+      new Request('http://localhost/api/question-sets/not-a-uuid'),
       { params: Promise.resolve({ id: 'not-a-uuid' }) }
     );
-    expect(nonUuidQuizRes.status).toBe(400);
+    expect(nonUuidQuestionSetRes.status).toBe(400);
 
-    const nonStringQuizTitleRes = await createQuizRoute(
-      new Request('http://localhost/api/quizzes', {
+    const nonStringQuestionSetTitleRes = await createQuestionSetRoute(
+      new Request('http://localhost/api/question-sets', {
         method: 'POST',
         body: JSON.stringify({
           title: 123,
@@ -249,10 +249,10 @@ describe('Game HTTP Route Handlers', () => {
         }),
       })
     );
-    expect(nonStringQuizTitleRes.status).toBe(400);
+    expect(nonStringQuestionSetTitleRes.status).toBe(400);
 
-    const nonStringQuestionRes = await createQuizRoute(
-      new Request('http://localhost/api/quizzes', {
+    const nonStringQuestionRes = await createQuestionSetRoute(
+      new Request('http://localhost/api/question-sets', {
         method: 'POST',
         body: JSON.stringify({
           title: 'Bad Question Fields',

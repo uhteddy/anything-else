@@ -18,7 +18,7 @@ export default function Game() {
             Anything Else?!
           </h1>
           <p className="max-w-lg text-lg font-medium opacity-75">
-            Enter a game PIN to play live with your class, or host a quiz on the big screen.
+            Enter a game PIN to play live with your class, or host a question set on the big screen.
           </p>
         </header>
 
@@ -51,12 +51,12 @@ export default function Game() {
             <div className="flex flex-col gap-2">
               <h2 className="card-title text-3xl font-black">Host a Game</h2>
               <p className="text-base opacity-80">
-                Pick a ready-to-play quiz or build your own to display on the classroom screen.
+                Pick a ready-to-play question set or build your own to display on the classroom screen.
               </p>
             </div>
             <div className="card-actions">
               <ArcadeButton href={GAME_ROUTES.host} variant="secondary" size="lg" block>
-                Choose a Quiz
+                Choose a Question Set
               </ArcadeButton>
             </div>
           </ArcadeCard>

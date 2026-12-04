@@ -41,7 +41,7 @@ function LoginForm() {
     <ArcadeCard accentColor="bg-primary" className="w-full max-w-md" bodyClassName="gap-5 p-6 sm:p-8">
       <div className="text-center">
         <h1 className="text-3xl font-black">Instructor Login</h1>
-        <p className="mt-1 text-sm font-medium opacity-75">Sign in to manage quizzes and host live games.</p>
+        <p className="mt-1 text-sm font-medium opacity-75">Sign in to manage question sets and host live games.</p>
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">

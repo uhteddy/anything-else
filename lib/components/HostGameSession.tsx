@@ -101,7 +101,7 @@ export default function HostGameSession({ gameId }: { gameId: string }) {
           <ArcadeCard bodyClassName="items-center gap-4 p-8 text-center">
             <p className="font-bold text-error">{error ?? "Game not found."}</p>
             <ArcadeButton href="/host" variant="primary">
-              Back to Quizzes
+              Back to Question Sets
             </ArcadeButton>
           </ArcadeCard>
         </div>
@@ -127,7 +127,7 @@ export default function HostGameSession({ gameId }: { gameId: string }) {
       <div className="relative z-10 flex flex-1 flex-col">
         <GameSubHeader
           backHref="/host"
-          backLabel="← Quizzes"
+          backLabel="← Question Sets"
           rightSlot={
             <div className="flex items-center gap-2">
               <div className="rounded-box border-2 border-base-300 border-b-4 bg-base-100 px-4 py-2 font-mono text-lg font-black tracking-widest">

@@ -66,18 +66,18 @@ export type ActiveGameSummary = {
   pin: string;
   phase: GamePhase;
   questionSetId: string | null;
-  quizTitle: string;
+  questionSetTitle: string;
   playerCount: number;
   createdAt: string;
 };
 
-export type QuizQuestionInput = {
+export type QuestionSetQuestionInput = {
   question: string;
   correctAnswer: string;
   timeLimitSeconds?: number;
 };
 
-export type QuizSummaryRow = {
+export type QuestionSetSummaryRow = {
   id: string;
   title: string;
   questionCount: number;
@@ -85,7 +85,7 @@ export type QuizSummaryRow = {
   createdAt: string;
 };
 
-export type QuizWithQuestions = {
+export type QuestionSetWithQuestions = {
   id: string;
   title: string;
   isLocked: boolean;

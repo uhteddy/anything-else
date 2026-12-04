@@ -2,18 +2,22 @@ import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { games, questions, questionSet } from '@/db/schema';
 import { GameError } from './errors';
-import type { QuizQuestionInput, QuizSummaryRow, QuizWithQuestions } from './types';
+import type {
+  QuestionSetQuestionInput,
+  QuestionSetSummaryRow,
+  QuestionSetWithQuestions,
+} from './types';
 
-function validateQuizInput(title: unknown, items: unknown) {
+function validateQuestionSetInput(title: unknown, items: unknown) {
   if (typeof title !== 'string') {
-    throw new GameError('INVALID_INPUT', 'Quiz title must be a string.', 400);
+    throw new GameError('INVALID_INPUT', 'Question set title must be a string.', 400);
   }
   const cleanTitle = title.trim();
   if (!cleanTitle) {
-    throw new GameError('INVALID_INPUT', 'Quiz title cannot be empty.', 400);
+    throw new GameError('INVALID_INPUT', 'Question set title cannot be empty.', 400);
   }
   if (!Array.isArray(items) || items.length < 1 || items.length > 50) {
-    throw new GameError('INVALID_INPUT', 'A quiz must contain between 1 and 50 questions.', 400);
+    throw new GameError('INVALID_INPUT', 'A question set must contain between 1 and 50 questions.', 400);
   }
   const normalized = items.map((q, idx) => {
     if (
@@ -46,16 +50,16 @@ function validateQuizInput(title: unknown, items: unknown) {
   return { cleanTitle, normalized };
 }
 
-async function isQuizLocked(quizId: string): Promise<boolean> {
+async function isQuestionSetLocked(questionSetId: string): Promise<boolean> {
   const [active] = await db
     .select({ id: games.id })
     .from(games)
-    .where(and(eq(games.questionSetId, quizId), ne(games.phase, 'FINISHED')))
+    .where(and(eq(games.questionSetId, questionSetId), ne(games.phase, 'FINISHED')))
     .limit(1);
   return Boolean(active);
 }
 
-export async function listQuizzes(instructorId: string): Promise<QuizSummaryRow[]> {
+export async function listQuestionSets(instructorId: string): Promise<QuestionSetSummaryRow[]> {
   const rows = await db
     .select({
       id: questionSet.id,
@@ -80,24 +84,27 @@ export async function listQuizzes(instructorId: string): Promise<QuizSummaryRow[
   }));
 }
 
-export async function getQuiz(instructorId: string, quizId: string): Promise<QuizWithQuestions> {
+export async function getQuestionSet(
+  instructorId: string,
+  questionSetId: string
+): Promise<QuestionSetWithQuestions> {
   const [set] = await db
     .select()
     .from(questionSet)
-    .where(and(eq(questionSet.id, quizId), eq(questionSet.instructorId, instructorId)))
+    .where(and(eq(questionSet.id, questionSetId), eq(questionSet.instructorId, instructorId)))
     .limit(1);
-  if (!set) throw new GameError('NOT_FOUND', 'Quiz not found.', 404);
+  if (!set) throw new GameError('NOT_FOUND', 'Question set not found.', 404);
 
   const items = await db
     .select()
     .from(questions)
-    .where(eq(questions.questionSetId, quizId))
+    .where(eq(questions.questionSetId, questionSetId))
     .orderBy(asc(questions.position));
 
   return {
     id: set.id,
     title: set.title,
-    isLocked: await isQuizLocked(quizId),
+    isLocked: await isQuestionSetLocked(questionSetId),
     questions: items.map((q) => ({
       id: q.id,
       question: q.question,
@@ -108,11 +115,11 @@ export async function getQuiz(instructorId: string, quizId: string): Promise<Qui
   };
 }
 
-export async function createQuiz(
+export async function createQuestionSet(
   instructorId: string,
-  input: { title: string; questions: QuizQuestionInput[] }
-): Promise<QuizWithQuestions> {
-  const { cleanTitle, normalized } = validateQuizInput(input.title, input.questions);
+  input: { title: string; questions: QuestionSetQuestionInput[] }
+): Promise<QuestionSetWithQuestions> {
+  const { cleanTitle, normalized } = validateQuestionSetInput(input.title, input.questions);
   return db.transaction(async (tx) => {
     const [set] = await tx
       .insert(questionSet)
@@ -139,39 +146,46 @@ export async function createQuiz(
   });
 }
 
-export async function updateQuiz(
+export async function updateQuestionSet(
   instructorId: string,
-  quizId: string,
-  input: { title: string; questions: QuizQuestionInput[] }
-): Promise<QuizWithQuestions> {
-  const { cleanTitle, normalized } = validateQuizInput(input.title, input.questions);
+  questionSetId: string,
+  input: { title: string; questions: QuestionSetQuestionInput[] }
+): Promise<QuestionSetWithQuestions> {
+  const { cleanTitle, normalized } = validateQuestionSetInput(input.title, input.questions);
 
   return db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
       .from(questionSet)
-      .where(and(eq(questionSet.id, quizId), eq(questionSet.instructorId, instructorId)))
+      .where(and(eq(questionSet.id, questionSetId), eq(questionSet.instructorId, instructorId)))
       .limit(1);
-    if (!existing) throw new GameError('NOT_FOUND', 'Quiz not found.', 404);
+    if (!existing) throw new GameError('NOT_FOUND', 'Question set not found.', 404);
 
     const [active] = await tx
       .select({ id: games.id })
       .from(games)
-      .where(and(eq(games.questionSetId, quizId), ne(games.phase, 'FINISHED')))
+      .where(and(eq(games.questionSetId, questionSetId), ne(games.phase, 'FINISHED')))
       .limit(1);
     if (active) {
-      throw new GameError('QUIZ_LOCKED', 'Cannot edit a quiz while a live game is using it.', 409);
+      throw new GameError(
+        'QUESTION_SET_LOCKED',
+        'Cannot edit a question set while a live game is using it.',
+        409
+      );
     }
 
-    await tx.update(questionSet).set({ title: cleanTitle }).where(eq(questionSet.id, quizId));
-    await tx.delete(questions).where(eq(questions.questionSetId, quizId));
+    await tx
+      .update(questionSet)
+      .set({ title: cleanTitle })
+      .where(eq(questionSet.id, questionSetId));
+    await tx.delete(questions).where(eq(questions.questionSetId, questionSetId));
     const inserted = await tx
       .insert(questions)
-      .values(normalized.map((q) => ({ ...q, questionSetId: quizId })))
+      .values(normalized.map((q) => ({ ...q, questionSetId })))
       .returning();
 
     return {
-      id: quizId,
+      id: questionSetId,
       title: cleanTitle,
       isLocked: false,
       questions: inserted.map((q) => ({
@@ -185,24 +199,31 @@ export async function updateQuiz(
   });
 }
 
-export async function deleteQuiz(instructorId: string, quizId: string): Promise<void> {
+export async function deleteQuestionSet(
+  instructorId: string,
+  questionSetId: string
+): Promise<void> {
   await db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
       .from(questionSet)
-      .where(and(eq(questionSet.id, quizId), eq(questionSet.instructorId, instructorId)))
+      .where(and(eq(questionSet.id, questionSetId), eq(questionSet.instructorId, instructorId)))
       .limit(1);
-    if (!existing) throw new GameError('NOT_FOUND', 'Quiz not found.', 404);
+    if (!existing) throw new GameError('NOT_FOUND', 'Question set not found.', 404);
 
     const [active] = await tx
       .select({ id: games.id })
       .from(games)
-      .where(and(eq(games.questionSetId, quizId), ne(games.phase, 'FINISHED')))
+      .where(and(eq(games.questionSetId, questionSetId), ne(games.phase, 'FINISHED')))
       .limit(1);
     if (active) {
-      throw new GameError('QUIZ_LOCKED', 'Cannot delete a quiz while a live game is using it.', 409);
+      throw new GameError(
+        'QUESTION_SET_LOCKED',
+        'Cannot delete a question set while a live game is using it.',
+        409
+      );
     }
 
-    await tx.delete(questionSet).where(eq(questionSet.id, quizId));
+    await tx.delete(questionSet).where(eq(questionSet.id, questionSetId));
   });
 }

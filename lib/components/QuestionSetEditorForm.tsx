@@ -4,29 +4,29 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import ArcadeButton from "@/lib/components/ArcadeButton";
 import ArcadeCard from "@/lib/components/ArcadeCard";
-import type { QuizQuestionInput } from "@/lib/game/types";
+import type { QuestionSetQuestionInput } from "@/lib/game/types";
 
-type QuizEditorFormProps = {
-  quizId?: string;
+type QuestionSetEditorFormProps = {
+  questionSetId?: string;
   initialTitle?: string;
-  initialQuestions?: QuizQuestionInput[];
+  initialQuestions?: QuestionSetQuestionInput[];
 };
 
-type EditorQuestionItem = QuizQuestionInput & {
+type EditorQuestionItem = QuestionSetQuestionInput & {
   _key: string;
 };
 
-const EMPTY_QUESTION: QuizQuestionInput = {
+const EMPTY_QUESTION: QuestionSetQuestionInput = {
   question: "",
   correctAnswer: "",
   timeLimitSeconds: 45,
 };
 
-export default function QuizEditorForm({
-  quizId,
+export default function QuestionSetEditorForm({
+  questionSetId,
   initialTitle = "",
   initialQuestions = [{ ...EMPTY_QUESTION }],
-}: QuizEditorFormProps) {
+}: QuestionSetEditorFormProps) {
   const router = useRouter();
   const nextKeyRef = useRef(Math.max(initialQuestions.length, 1));
 
@@ -43,7 +43,7 @@ export default function QuizEditorForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  function updateItem(idx: number, patch: Partial<QuizQuestionInput>) {
+  function updateItem(idx: number, patch: Partial<QuestionSetQuestionInput>) {
     setItems((prev) => prev.map((q, i) => (i === idx ? { ...q, ...patch } : q)));
   }
 
@@ -75,20 +75,23 @@ export default function QuizEditorForm({
           timeLimitSeconds,
         })),
       };
-      const res = await fetch(quizId ? `/api/quizzes/${quizId}` : "/api/quizzes", {
-        method: quizId ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const res = await fetch(
+        questionSetId ? `/api/question-sets/${questionSetId}` : "/api/question-sets",
+        {
+          method: questionSetId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Failed to save quiz.");
+        setError(data.error ?? "Failed to save question set.");
         return;
       }
       router.push("/host");
       router.refresh();
     } catch {
-      setError("Failed to save quiz.");
+      setError("Failed to save question set.");
     } finally {
       setSaving(false);
     }
@@ -97,9 +100,11 @@ export default function QuizEditorForm({
   return (
     <form onSubmit={handleSubmit} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ArcadeCard accentColor="bg-secondary" accentSize="sm" bodyClassName="gap-4 p-6">
-        <h1 className="text-3xl font-black">{quizId ? "Edit Quiz" : "Create Quiz"}</h1>
+        <h1 className="text-3xl font-black">
+          {questionSetId ? "Edit Question Set" : "Create Question Set"}
+        </h1>
         <label className="fieldset">
-          <span className="fieldset-legend text-xs font-extrabold uppercase">Quiz Title</span>
+          <span className="fieldset-legend text-xs font-extrabold uppercase">Question Set Title</span>
           <input
             required
             className="input input-lg w-full border-2 border-base-300 font-bold"
@@ -157,7 +162,9 @@ export default function QuizEditorForm({
           </label>
 
           <label className="fieldset">
-            <span className="fieldset-legend text-xs font-extrabold uppercase">Reference Answer (for Jev grading)</span>
+            <span className="fieldset-legend text-xs font-extrabold uppercase">
+              Reference Answer (for Jev grading)
+            </span>
             <textarea
               required
               rows={2}
@@ -169,7 +176,9 @@ export default function QuizEditorForm({
           </label>
 
           <label className="fieldset max-w-xs">
-            <span className="fieldset-legend text-xs font-extrabold uppercase">Time Limit (30–300 seconds)</span>
+            <span className="fieldset-legend text-xs font-extrabold uppercase">
+              Time Limit (30–300 seconds)
+            </span>
             <input
               type="number"
               min={30}
@@ -187,7 +196,9 @@ export default function QuizEditorForm({
         </ArcadeCard>
       ))}
 
-      {error && <p className="rounded-box bg-error/15 px-4 py-3 text-sm font-bold text-error">{error}</p>}
+      {error && (
+        <p className="rounded-box bg-error/15 px-4 py-3 text-sm font-bold text-error">{error}</p>
+      )}
 
       <div className="flex flex-wrap justify-between gap-3">
         <ArcadeButton
@@ -200,7 +211,7 @@ export default function QuizEditorForm({
         </ArcadeButton>
 
         <ArcadeButton type="submit" variant="primary" size="lg" disabled={saving}>
-          {saving ? "Saving…" : quizId ? "Save Changes" : "Save Quiz"}
+          {saving ? "Saving…" : questionSetId ? "Save Changes" : "Save Question Set"}
         </ArcadeButton>
       </div>
     </form>

@@ -19,7 +19,7 @@ import {
 } from '@/lib/game/engine';
 import { GameError } from '@/lib/game/errors';
 import type { JevClient } from '@/lib/game/jev';
-import { createQuiz, deleteQuiz, updateQuiz } from '@/lib/game/quizzes';
+import { createQuestionSet, deleteQuestionSet, updateQuestionSet } from '@/lib/game/questionSets';
 import { verifyStudentToken } from '@/lib/game/token';
 
 describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
@@ -48,7 +48,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
 
   it('runs full game loop with live Realtime replication, 1-answer-per-group concurrency lock, and Jev scoring', async () => {
     const instructorId = await createInstructor('happy');
-    const quiz = await createQuiz(instructorId, {
+    const qs = await createQuestionSet(instructorId, {
       title: 'Biology Live',
       questions: [
         {
@@ -64,7 +64,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
       ],
     });
 
-    const game = await createGame(instructorId, quiz.id, 2);
+    const game = await createGame(instructorId, qs.id, 2);
     expect(game.pin).toMatch(/^\d{6}$/);
     expect(game.phase).toBe('LOBBY');
 
@@ -201,26 +201,26 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
     }
   });
 
-  it('handles Jev outage via NEEDS_MANUAL backup grading, instructor override, rejoin, and quiz lock', async () => {
+  it('handles Jev outage via NEEDS_MANUAL backup grading, instructor override, rejoin, and question set lock', async () => {
     const instructorId = await createInstructor('fallback');
-    const quiz = await createQuiz(instructorId, {
+    const qs = await createQuestionSet(instructorId, {
       title: 'Physics Lock Test',
       questions: [
         { question: 'State Newton second law.', correctAnswer: 'F = m * a', timeLimitSeconds: 60 },
       ],
     });
 
-    const game = await createGame(instructorId, quiz.id, 2);
+    const game = await createGame(instructorId, qs.id, 2);
 
-    // Editing or deleting quiz is blocked while game is active (Req 2.8)
-    await expect(updateQuiz(instructorId, quiz.id, { title: 'Changed', questions: [{ question: 'Q', correctAnswer: 'A', timeLimitSeconds: 30 }] }))
-      .rejects.toMatchObject({ code: 'QUIZ_LOCKED' });
-    await expect(deleteQuiz(instructorId, quiz.id)).rejects.toMatchObject({ code: 'QUIZ_LOCKED' });
+    // Editing or deleting question set is blocked while game is active (Req 2.8)
+    await expect(updateQuestionSet(instructorId, qs.id, { title: 'Changed', questions: [{ question: 'Q', correctAnswer: 'A', timeLimitSeconds: 30 }] }))
+      .rejects.toMatchObject({ code: 'QUESTION_SET_LOCKED' });
+    await expect(deleteQuestionSet(instructorId, qs.id)).rejects.toMatchObject({ code: 'QUESTION_SET_LOCKED' });
 
-    // Another instructor targeting an active quiz gets NOT_FOUND (does not leak QUIZ_LOCKED)
+    // Another instructor targeting an active question set gets NOT_FOUND (does not leak QUESTION_SET_LOCKED)
     const otherInstructorId = await createInstructor('other');
     await expect(
-      updateQuiz(otherInstructorId, quiz.id, {
+      updateQuestionSet(otherInstructorId, qs.id, {
         title: 'Cross Tenant',
         questions: [{ question: 'Q', correctAnswer: 'A', timeLimitSeconds: 30 }],
       })
@@ -276,14 +276,14 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
     const afterOverride = await getGameSnapshot({ actor: 'instructor', instructorId }, game.id);
     expect(afterOverride.groups.find((g) => g.id === g1)!.total_points).toBeGreaterThan(0);
 
-    // End game -> quiz unlocks and can now be deleted (Req 2.7-2.8)
+    // End game -> question set unlocks and can now be deleted (Req 2.7-2.8)
     await endGame(instructorId, game.id);
-    await deleteQuiz(instructorId, quiz.id);
+    await deleteQuestionSet(instructorId, qs.id);
   });
 
   it('commits QUESTION_CLOSED and revealed_answer when a submission arrives after the time limit expires', async () => {
     const instructorId = await createInstructor('expired');
-    const quiz = await createQuiz(instructorId, {
+    const qs = await createQuestionSet(instructorId, {
       title: 'Expiry Test',
       questions: [
         {
@@ -294,7 +294,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
       ],
     });
 
-    const game = await createGame(instructorId, quiz.id, 2);
+    const game = await createGame(instructorId, qs.id, 2);
     const s1 = await joinGame(game.pin, 'Sol');
     await assignGroups(instructorId, game.id);
     await openNextQuestion(instructorId, game.id);
@@ -316,7 +316,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
 
   it('does not mutate answers or group scores when gradeAnswerWithJev finishes after endGame', async () => {
     const instructorId = await createInstructor('post-finish-jev');
-    const quiz = await createQuiz(instructorId, {
+    const qs = await createQuestionSet(instructorId, {
       title: 'Post-Finish Guard Test',
       questions: [
         {
@@ -327,7 +327,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
       ],
     });
 
-    const game = await createGame(instructorId, quiz.id, 2);
+    const game = await createGame(instructorId, qs.id, 2);
     const s1 = await joinGame(game.pin, 'Ivy');
     const s2 = await joinGame(game.pin, 'Jude');
     const s3 = await joinGame(game.pin, 'Kira');
@@ -408,11 +408,11 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
     const instructorId = created.user.id;
     createdUsers.push(instructorId);
 
-    const quiz = await createQuiz(instructorId, {
+    const qs = await createQuestionSet(instructorId, {
       title: 'Host Realtime Test',
       questions: [{ question: 'What is H2O?', correctAnswer: 'Water', timeLimitSeconds: 60 }],
     });
-    const game = await createGame(instructorId, quiz.id, 2);
+    const game = await createGame(instructorId, qs.id, 2);
 
     const hostClient = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -489,24 +489,24 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
 
   it('enforces one active game per instructor and moderates lobby usernames with Jev fail-open', async () => {
     const instructorId = await createInstructor('single-active');
-    const quiz1 = await createQuiz(instructorId, {
-      title: 'Quiz One',
+    const qs1 = await createQuestionSet(instructorId, {
+      title: 'Question Set One',
       questions: [{ question: 'Q1?', correctAnswer: 'A1', timeLimitSeconds: 30 }],
     });
-    const quiz2 = await createQuiz(instructorId, {
-      title: 'Quiz Two',
+    const qs2 = await createQuestionSet(instructorId, {
+      title: 'Question Set Two',
       questions: [{ question: 'Q2?', correctAnswer: 'A2', timeLimitSeconds: 30 }],
     });
 
-    const game1 = await createGame(instructorId, quiz1.id, 2);
+    const game1 = await createGame(instructorId, qs1.id, 2);
     expect((await getActiveGame(instructorId))?.id).toBe(game1.id);
 
-    // Starting a second game automatically finishes game1 and unlocks quiz1
-    const game2 = await createGame(instructorId, quiz2.id, 2);
+    // Starting a second game automatically finishes game1 and unlocks qs1
+    const game2 = await createGame(instructorId, qs2.id, 2);
     expect((await getActiveGame(instructorId))?.id).toBe(game2.id);
     const g1After = await getGameSnapshot({ actor: 'instructor', instructorId }, game1.id);
     expect(g1After.game.phase).toBe('FINISHED');
-    await deleteQuiz(instructorId, quiz1.id);
+    await deleteQuestionSet(instructorId, qs1.id);
 
     // Jev username moderation passes existing classroom names as context
     const seenContexts: Array<{ username: string; existingUsernames: string[] }> = [];

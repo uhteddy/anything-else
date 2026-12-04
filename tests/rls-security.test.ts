@@ -32,8 +32,8 @@ describe('Postgres RLS & Student JWT Isolation', () => {
     const instB = uB.user!.id;
     createdUsers.push(instA, instB);
 
-    const [setA] = await db.insert(questionSet).values({ instructorId: instA, title: 'Quiz A' }).returning();
-    const [setB] = await db.insert(questionSet).values({ instructorId: instB, title: 'Quiz B' }).returning();
+    const [setA] = await db.insert(questionSet).values({ instructorId: instA, title: 'Question Set A' }).returning();
+    const [setB] = await db.insert(questionSet).values({ instructorId: instB, title: 'Question Set B' }).returning();
     const [qA] = await db.insert(questions).values([
       { questionSetId: setA.id, question: 'Prompt A', correctAnswer: 'SECRET_A', timeLimitSeconds: 45, position: 0 },
       { questionSetId: setB.id, question: 'Prompt B', correctAnswer: 'SECRET_B', timeLimitSeconds: 45, position: 0 },
