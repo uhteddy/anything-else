@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import ArcadeButton from "@/lib/components/ArcadeButton";
 import ArcadeCard from "@/lib/components/ArcadeCard";
 import ArcadeCritterAvatar from "@/lib/components/ArcadeCritterAvatar";
@@ -10,13 +11,23 @@ import GameSubHeader from "@/lib/components/GameSubHeader";
 import { getGroupColorMeta } from "@/lib/game/constants";
 import { useGameSession, useSyncedCountdown } from "@/lib/game/useGameSession";
 
+function subscribeNoop() {
+  return () => {};
+}
+
+function getBrowserOrigin() {
+  return typeof window === "undefined" ? "" : window.location.origin;
+}
+
 export default function HostGameSession({ gameId }: { gameId: string }) {
   const { snapshot, serverOffsetMs, error, loading, refresh } = useGameSession(gameId);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [groupSizeInput, setGroupSizeInput] = useState<number | null>(null);
   const [overridingId, setOverridingId] = useState<string | null>(null);
+  const [copiedJoinLink, setCopiedJoinLink] = useState(false);
   const autoClosedQuestionRef = useRef<number | null>(null);
+  const origin = useSyncExternalStore(subscribeNoop, getBrowserOrigin, () => "");
 
   const game = snapshot?.game;
   const remaining = useSyncedCountdown(
@@ -119,6 +130,19 @@ export default function HostGameSession({ gameId }: { gameId: string }) {
     game.current_question_index
   );
   const selectedGroupSize = groupSizeInput ?? game.group_size;
+  const displayDomain = origin ? origin.replace(/^https?:\/\//, "") : "";
+  const qrJoinUrl = origin ? `${origin}/join?pin=${game.pin}` : "";
+
+  async function handleCopyJoinLink() {
+    if (!qrJoinUrl) return;
+    try {
+      await navigator.clipboard.writeText(qrJoinUrl);
+      setCopiedJoinLink(true);
+      setTimeout(() => setCopiedJoinLink(false), 2000);
+    } catch {
+      // Clipboard API unavailable in non-secure contexts
+    }
+  }
 
   return (
     <main className="relative flex min-h-screen flex-col overflow-hidden bg-base-200 px-4 py-6">
@@ -170,42 +194,124 @@ export default function HostGameSession({ gameId }: { gameId: string }) {
           {/* LOBBY */}
           {game.phase === "LOBBY" && (
             <>
-              <ArcadeCard
-                accentColor="bg-primary"
-                className="w-full text-center"
-                bodyClassName="items-center gap-4 p-8 sm:p-10"
-              >
-                <p className="text-base font-bold opacity-75">Enter this Game PIN at /join:</p>
-                <h1 className="font-mono text-5xl font-black tracking-widest sm:text-7xl">
-                  {game.pin.slice(0, 3)} {game.pin.slice(3)}
-                </h1>
+              <div className="grid w-full gap-6 lg:grid-cols-[1.35fr_0.85fr]">
+                {/* Primary Arcade Lobby Card: Domain + /join + 6-Tile PIN + Controls */}
+                <ArcadeCard
+                  accentColor="bg-primary"
+                  className="w-full"
+                  bodyClassName="justify-between gap-6 p-6 sm:p-8"
+                >
+                  {/* Domain + /join Marquee */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-box border-2 border-base-300 border-b-4 bg-base-200/70 px-4 py-3.5 sm:px-5">
+                    <div className="flex flex-col gap-1 text-left">
+                      <span className="badge badge-primary badge-sm font-extrabold tracking-wider uppercase">
+                        Join At
+                      </span>
+                      <p className="break-all font-mono text-xl font-black tracking-tight sm:text-3xl">
+                        {displayDomain ? `${displayDomain}/join` : "/join"}
+                      </p>
+                    </div>
+                    {qrJoinUrl && (
+                      <ArcadeButton
+                        type="button"
+                        variant="neutral"
+                        onClick={() => void handleCopyJoinLink()}
+                      >
+                        {copiedJoinLink ? "Copied ✓" : "Copy Link"}
+                      </ArcadeButton>
+                    )}
+                  </div>
 
-                <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
-                  <select
-                    aria-label="Group size"
-                    className="select select-lg border-2 border-base-300 font-mono font-black"
-                    value={selectedGroupSize}
-                    onChange={(e) => setGroupSizeInput(Number(e.target.value))}
-                  >
-                    {[2, 3, 4, 5, 6].map((n) => (
-                      <option key={n} value={n}>
-                        Group size: {n}
-                      </option>
-                    ))}
-                  </select>
-                  <ArcadeButton
-                    type="button"
-                    variant="primary"
-                    size="lg"
-                    disabled={busy || players.length === 0}
-                    onClick={() =>
-                      void runAction({ type: "assign_groups", groupSize: selectedGroupSize })
-                    }
-                  >
-                    Assign Groups →
-                  </ArcadeButton>
-                </div>
-              </ArcadeCard>
+                  {/* 6-Tile Arcade Game PIN (mirrors student /join OTP input) */}
+                  <div className="flex flex-col items-center gap-3 py-1">
+                    <span className="text-xs font-extrabold tracking-widest uppercase opacity-65">
+                      Game PIN
+                    </span>
+                    <div
+                      aria-label={`Game PIN ${game.pin}`}
+                      className="grid w-full max-w-md grid-cols-[repeat(3,minmax(0,1fr))_auto_repeat(3,minmax(0,1fr))] items-center gap-1.5 sm:gap-2"
+                    >
+                      {game.pin.split("").map((digit, index) => (
+                        <div key={index} className="contents">
+                          {index === 3 && (
+                            <span
+                              aria-hidden="true"
+                              className="select-none px-0.5 text-center font-mono text-2xl font-black opacity-35 sm:text-3xl"
+                            >
+                              -
+                            </span>
+                          )}
+                          <span className="flex h-16 items-center justify-center rounded-box border-2 border-primary/40 border-b-4 bg-base-100 font-mono text-4xl font-black tracking-tight sm:h-20 sm:text-5xl">
+                            {digit}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Host Lobby Controls */}
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                    <select
+                      aria-label="Group size"
+                      className="select select-lg border-2 border-base-300 border-b-4 bg-base-100 font-mono font-black"
+                      value={selectedGroupSize}
+                      onChange={(e) => setGroupSizeInput(Number(e.target.value))}
+                    >
+                      {[2, 3, 4, 5, 6].map((n) => (
+                        <option key={n} value={n}>
+                          Group size: {n}
+                        </option>
+                      ))}
+                    </select>
+                    <ArcadeButton
+                      type="button"
+                      variant="primary"
+                      size="lg"
+                      disabled={busy || players.length === 0}
+                      onClick={() =>
+                        void runAction({ type: "assign_groups", groupSize: selectedGroupSize })
+                      }
+                    >
+                      Assign Groups →
+                    </ArcadeButton>
+                  </div>
+                </ArcadeCard>
+
+                {/* Secondary Arcade Card: Instant-Join QR Code */}
+                <ArcadeCard
+                  accentColor="bg-secondary"
+                  hoverLift
+                  className="w-full text-center"
+                  bodyClassName="items-center justify-between gap-4 p-6 sm:p-8"
+                >
+                  <div className="flex flex-col items-center gap-1.5">
+                    <span className="badge badge-secondary badge-sm font-extrabold tracking-wider uppercase">
+                      Instant Join
+                    </span>
+                    <h2 className="text-2xl font-black tracking-tight">Scan QR Code</h2>
+                  </div>
+
+                  <div className="flex items-center justify-center rounded-box border-2 border-base-300 border-b-4 bg-white p-4">
+                    {qrJoinUrl ? (
+                      <QRCodeSVG
+                        value={qrJoinUrl}
+                        size={196}
+                        level="M"
+                        bgColor="#ffffff"
+                        fgColor="#0f172a"
+                        title={`QR code to join game ${game.pin}`}
+                      />
+                    ) : (
+                      <div className="size-49 animate-pulse rounded bg-slate-100" />
+                    )}
+                  </div>
+
+                  <p className="text-sm font-bold opacity-75">
+                    Opens <span className="font-mono font-black text-secondary">/join</span> with
+                    PIN pre-filled!
+                  </p>
+                </ArcadeCard>
+              </div>
 
               <section className="w-full">
                 <h2 className="mb-3 text-xl font-black">Players ({players.length})</h2>
