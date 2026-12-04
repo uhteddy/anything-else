@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { and, asc, eq, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { gameGroups, gamePlayers, games, groupAnswers, instructors, questions, questionSet } from '@/db/schema';
 import { JEV_TIMEOUT_MS, MAX_GROUP_SIZE, MIN_GROUP_SIZE, type GamePhase } from './constants';
@@ -78,11 +78,9 @@ function toAnswerRow(a: typeof groupAnswers.$inferSelect): GroupAnswerRow {
   };
 }
 
-async function lockGameForInstructor(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  instructorId: string,
-  gameId: string
-) {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function lockGameForInstructor(tx: Tx, instructorId: string, gameId: string) {
   const [game] = await tx
     .select()
     .from(games)
@@ -92,10 +90,7 @@ async function lockGameForInstructor(
   return game;
 }
 
-async function recalcGroupTotal(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  groupId: string
-) {
+async function recalcGroupTotal(tx: Tx, groupId: string) {
   const [row] = await tx
     .select({ total: sql<number>`coalesce(sum(${groupAnswers.points}), 0)::int` })
     .from(groupAnswers)
@@ -104,6 +99,13 @@ async function recalcGroupTotal(
     .update(gameGroups)
     .set({ totalPoints: row?.total ?? 0 })
     .where(eq(gameGroups.id, groupId));
+}
+
+/** Deletes all student-related data (submitted answers and player rows) when games finish. */
+async function purgeStudentData(tx: Tx, gameIds: string[]) {
+  if (gameIds.length === 0) return;
+  await tx.delete(groupAnswers).where(inArray(groupAnswers.gameId, gameIds));
+  await tx.delete(gamePlayers).where(inArray(gamePlayers.gameId, gameIds));
 }
 
 export async function getActiveGame(instructorId: string): Promise<ActiveGameSummary | null> {
@@ -172,10 +174,15 @@ export async function createGame(
           .where(eq(instructors.id, instructorId))
           .for('update');
 
-        await tx
+        const finishedPrior = await tx
           .update(games)
           .set({ phase: 'FINISHED', finishedAt: new Date() })
-          .where(and(eq(games.instructorId, instructorId), ne(games.phase, 'FINISHED')));
+          .where(and(eq(games.instructorId, instructorId), ne(games.phase, 'FINISHED')))
+          .returning({ id: games.id });
+        await purgeStudentData(
+          tx,
+          finishedPrior.map((g) => g.id)
+        );
 
         const [created] = await tx
           .insert(games)
@@ -408,6 +415,7 @@ export async function openNextQuestion(instructorId: string, gameId: string): Pr
         .set({ phase: 'FINISHED', finishedAt: new Date() })
         .where(eq(games.id, gameId))
         .returning();
+      await purgeStudentData(tx, [gameId]);
       return toGameRow(finished);
     }
 
@@ -782,13 +790,17 @@ export async function advancePhase(instructorId: string, gameId: string): Promis
 export async function endGame(instructorId: string, gameId: string): Promise<GameRow> {
   return db.transaction(async (tx) => {
     const game = await lockGameForInstructor(tx, instructorId, gameId);
-    if (game.phase === 'FINISHED') return toGameRow(game);
+    if (game.phase === 'FINISHED') {
+      await purgeStudentData(tx, [gameId]);
+      return toGameRow(game);
+    }
 
     const [updated] = await tx
       .update(games)
       .set({ phase: 'FINISHED', finishedAt: new Date() })
       .where(eq(games.id, gameId))
       .returning();
+    await purgeStudentData(tx, [gameId]);
     return toGameRow(updated);
   });
 }

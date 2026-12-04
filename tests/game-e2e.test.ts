@@ -179,6 +179,12 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
 
       const finalSnap = await getGameSnapshot(s1Claims, game.id);
       expect(finalSnap.game.phase).toBe('FINISHED');
+      // All student-related data (players and submitted answers) is deleted when a game finishes,
+      // while anonymous group scores remain for Final Standings.
+      expect(finalSnap.players).toHaveLength(0);
+      expect(finalSnap.answers).toHaveLength(0);
+      expect(finalSnap.groups.find((g) => g.id === group0Id)!.total_points).toBe(g0Score);
+      expect(finalSnap.groups.find((g) => g.id === group1Id)!.total_points).toBe(0);
 
       // Post-game actions from students are rejected (Req 11.3)
       await expect(submitAnswer(claimsA, 'Late answer')).rejects.toMatchObject({ code: 'GAME_FINISHED' });
@@ -386,12 +392,9 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
 
     const finalSnap = await getGameSnapshot({ actor: 'instructor', instructorId }, game.id);
     expect(finalSnap.game.phase).toBe('FINISHED');
-    for (const answerId of [sub1.answer.id, sub2.answer.id]) {
-      const ans = finalSnap.answers.find((a) => a.id === answerId)!;
-      expect(ans.grading_status).toBe('PENDING');
-      expect(ans.graded_by).toBeNull();
-      expect(ans.points).toBe(0);
-      const grp = finalSnap.groups.find((g) => g.id === ans.group_id)!;
+    expect(finalSnap.players).toHaveLength(0);
+    expect(finalSnap.answers).toHaveLength(0);
+    for (const grp of finalSnap.groups) {
       expect(grp.total_points).toBe(0);
     }
   });
@@ -500,12 +503,15 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
 
     const game1 = await createGame(instructorId, qs1.id, 2);
     expect((await getActiveGame(instructorId))?.id).toBe(game1.id);
+    await joinGame(game1.pin, 'AutoPurgeStudent');
 
-    // Starting a second game automatically finishes game1 and unlocks qs1
+    // Starting a second game automatically finishes game1, deletes its student data, and unlocks qs1
     const game2 = await createGame(instructorId, qs2.id, 2);
     expect((await getActiveGame(instructorId))?.id).toBe(game2.id);
     const g1After = await getGameSnapshot({ actor: 'instructor', instructorId }, game1.id);
     expect(g1After.game.phase).toBe('FINISHED');
+    expect(g1After.players).toHaveLength(0);
+    expect(g1After.answers).toHaveLength(0);
     await deleteQuestionSet(instructorId, qs1.id);
 
     // Jev username moderation passes existing classroom names as context

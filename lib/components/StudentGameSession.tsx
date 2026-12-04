@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import ArcadeButton from "@/lib/components/ArcadeButton";
 import ArcadeCard from "@/lib/components/ArcadeCard";
 import ArcadeCritterAvatar from "@/lib/components/ArcadeCritterAvatar";
@@ -9,6 +9,7 @@ import ArcadeLobbyBackdrop from "@/lib/components/ArcadeLobbyBackdrop";
 import GameSubHeader from "@/lib/components/GameSubHeader";
 import { getGroupColorMeta } from "@/lib/game/constants";
 import {
+  clearStudentSession,
   parseStudentSession,
   readRawStudentSession,
   type StoredStudentSession,
@@ -34,6 +35,7 @@ export default function StudentGameSession({ gameId }: { gameId: string }) {
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [submitErrors, setSubmitErrors] = useState<Record<number, string | null>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [rememberedGroupId, setRememberedGroupId] = useState<string | null>(null);
 
   const { snapshot, serverOffsetMs, error, loading, refresh } = useGameSession(
     gameId,
@@ -41,6 +43,12 @@ export default function StudentGameSession({ gameId }: { gameId: string }) {
   );
 
   const game = snapshot?.game;
+
+  useEffect(() => {
+    if (game?.phase === "FINISHED") {
+      clearStudentSession(gameId);
+    }
+  }, [game?.phase, gameId]);
   const remaining = useSyncedCountdown(
     game?.question_opened_at,
     game?.question_time_limit_seconds,
@@ -76,6 +84,9 @@ export default function StudentGameSession({ gameId }: { gameId: string }) {
 
   const { groups, players, answers, totalQuestions } = snapshot;
   const me = players.find((p) => p.id === session.playerId);
+  if (me?.group_id && me.group_id !== rememberedGroupId) {
+    setRememberedGroupId(me.group_id);
+  }
 
   if (!me && game.phase !== "FINISHED") {
     return (
@@ -95,7 +106,8 @@ export default function StudentGameSession({ gameId }: { gameId: string }) {
     );
   }
 
-  const myGroup = groups.find((g) => g.id === me?.group_id);
+  const effectiveGroupId = me?.group_id ?? rememberedGroupId;
+  const myGroup = groups.find((g) => g.id === effectiveGroupId);
   const groupMeta = myGroup ? getGroupColorMeta(myGroup.color) : null;
   const teammates = myGroup ? players.filter((p) => p.group_id === myGroup.id) : [];
   const qIndex = game.current_question_index;
@@ -387,6 +399,7 @@ export default function StudentGameSession({ gameId }: { gameId: string }) {
                 gameCode={game.pin}
                 highlightGroupId={myGroup?.id}
                 title={game.phase === "FINISHED" ? "Final Standings" : "Leaderboard"}
+                showRoundPoints={game.phase !== "FINISHED"}
               />
             </div>
           )}

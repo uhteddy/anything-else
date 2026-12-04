@@ -35,6 +35,7 @@ type ArcadeLeaderboardProps = {
   gameCode: string;
   highlightGroupId?: string | null;
   title?: string;
+  showRoundPoints?: boolean;
 };
 
 export default function ArcadeLeaderboard({
@@ -42,6 +43,7 @@ export default function ArcadeLeaderboard({
   gameCode,
   highlightGroupId,
   title = "Group Leaderboard",
+  showRoundPoints = true,
 }: ArcadeLeaderboardProps) {
   return (
     <ArcadeCard className="w-full" bodyClassName="gap-4 p-6 sm:p-8">
@@ -75,29 +77,33 @@ export default function ArcadeLeaderboard({
                       <span className="badge badge-sm badge-neutral font-bold">Your Group</span>
                     )}
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    {row.members.map((member) => (
-                      <span
-                        key={member.id}
-                        className="inline-flex items-center gap-1 rounded-box border border-base-300 bg-base-100 px-2 py-0.5 text-xs font-bold"
-                      >
-                        <ArcadeCritterAvatar
-                          name={member.username}
-                          gameCode={gameCode}
-                          sizeClassName="size-4"
-                          className="border-0"
-                        />
-                        {member.username}
-                      </span>
-                    ))}
-                  </div>
+                  {row.members.length > 0 && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {row.members.map((member) => (
+                        <span
+                          key={member.id}
+                          className="inline-flex items-center gap-1 rounded-box border border-base-300 bg-base-100 px-2 py-0.5 text-xs font-bold"
+                        >
+                          <ArcadeCritterAvatar
+                            name={member.username}
+                            gameCode={gameCode}
+                            sizeClassName="size-4"
+                            className="border-0"
+                          />
+                          {member.username}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
               <div className="flex items-center justify-between gap-4 sm:justify-end">
-                <span className="badge badge-outline font-mono font-bold">
-                  +{row.roundPoints} pts
-                </span>
+                {showRoundPoints && (
+                  <span className="badge badge-outline font-mono font-bold">
+                    +{row.roundPoints} pts
+                  </span>
+                )}
                 <span className="font-mono text-2xl font-black">
                   {row.group.total_points.toLocaleString()} pts
                 </span>

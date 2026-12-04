@@ -519,6 +519,7 @@ export default function HostGameSession({ gameId }: { gameId: string }) {
                 rows={leaderboardRows}
                 gameCode={game.pin}
                 title="Final Standings"
+                showRoundPoints={false}
               />
             </div>
           )}
