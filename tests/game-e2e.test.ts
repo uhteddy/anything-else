@@ -46,7 +46,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
     client: { removeChannel(channel: RealtimeChannel): Promise<unknown> },
     gameId: string,
     buildChannel: (topic: string, onReady: () => void) => RealtimeChannel,
-    timeoutMs = 12_000
+    timeoutMs = 35_000
   ): Promise<RealtimeChannel> {
     const deadline = Date.now() + timeoutMs;
     let attempt = 0;
@@ -58,20 +58,30 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
         ready = true;
       });
 
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('Realtime subscribe timeout')), 5000);
+      const subscribed = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), 5_000);
         channel.subscribe((status) => {
           if (status === 'SUBSCRIBED') {
             clearTimeout(timer);
-            resolve();
+            resolve(true);
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            clearTimeout(timer);
+            resolve(false);
           }
         });
       });
 
-      // After a fresh `supabase db reset`, Realtime can report SUBSCRIBED before its
-      // PostgresCdcRls replication worker finishes attaching. Probe with a no-op UPDATE
-      // on `games` until a real WAL event arrives, re-subscribing if the cold slot missed it.
-      const attemptDeadline = Math.min(deadline, Date.now() + 2_000);
+      if (!subscribed) {
+        await client.removeChannel(channel);
+        await new Promise((r) => setTimeout(r, 300));
+        continue;
+      }
+
+      // After a fresh `supabase db reset`, Realtime restarts its container and can report
+      // SUBSCRIBED for ~15–30s before its PostgresCdcRls worker and Muster router finish
+      // converging. Probe with a no-op UPDATE on `games` until a real WAL event arrives,
+      // re-subscribing if the cold slot missed the initial registration.
+      const attemptDeadline = Math.min(deadline, Date.now() + 2_500);
       while (Date.now() < attemptDeadline && !ready) {
         await db
           .update(games)
@@ -248,7 +258,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
       await rtClient.removeChannel(channel);
       await rtClient.realtime.disconnect();
     }
-  }, 20_000);
+  }, 45_000);
 
   it('handles Jev outage via NEEDS_MANUAL backup grading, instructor override, rejoin, and question set lock', async () => {
     const instructorId = await createInstructor('fallback');
@@ -530,7 +540,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
       await hostClient.removeChannel(channel);
       await hostClient.realtime.disconnect();
     }
-  }, 20_000);
+  }, 45_000);
 
   it('enforces one active game per instructor and moderates lobby usernames with Jev fail-open', async () => {
     const instructorId = await createInstructor('single-active');
