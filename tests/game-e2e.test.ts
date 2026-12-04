@@ -1,5 +1,5 @@
-import { createClient } from '@supabase/supabase-js';
-import { eq } from 'drizzle-orm';
+import { createClient, type RealtimeChannel } from '@supabase/supabase-js';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { db } from '@/db';
 import { games } from '@/db/schema';
@@ -40,6 +40,54 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
     if (error || !data.user) throw error ?? new Error('Failed to create instructor');
     createdUsers.push(data.user.id);
     return data.user.id;
+  }
+
+  async function subscribeUntilRealtimeReady(
+    client: { removeChannel(channel: RealtimeChannel): Promise<unknown> },
+    gameId: string,
+    buildChannel: (topic: string, onReady: () => void) => RealtimeChannel,
+    timeoutMs = 12_000
+  ): Promise<RealtimeChannel> {
+    const deadline = Date.now() + timeoutMs;
+    let attempt = 0;
+
+    while (Date.now() < deadline) {
+      attempt += 1;
+      let ready = false;
+      const channel = buildChannel(`rt-${gameId}-${attempt}-${Date.now()}`, () => {
+        ready = true;
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Realtime subscribe timeout')), 5000);
+        channel.subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+      });
+
+      // After a fresh `supabase db reset`, Realtime can report SUBSCRIBED before its
+      // PostgresCdcRls replication worker finishes attaching. Probe with a no-op UPDATE
+      // on `games` until a real WAL event arrives, re-subscribing if the cold slot missed it.
+      const attemptDeadline = Math.min(deadline, Date.now() + 2_000);
+      while (Date.now() < attemptDeadline && !ready) {
+        await db
+          .update(games)
+          .set({ groupSize: sql`${games.groupSize}` })
+          .where(eq(games.id, gameId));
+        const waitUntil = Math.min(attemptDeadline, Date.now() + 250);
+        while (Date.now() < waitUntil && !ready) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      }
+
+      if (ready) return channel;
+      await client.removeChannel(channel);
+    }
+
+    throw new Error('Supabase Realtime postgres_changes did not become ready in time');
   }
 
   afterAll(async () => {
@@ -89,25 +137,19 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
     await rtClient.realtime.setAuth(s1.token);
 
     const observedPhases: string[] = [];
-    const channel = rtClient
-      .channel(`test-game-${game.id}`)
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${game.id}` },
-        (payload) => {
-          observedPhases.push((payload.new as { phase: string }).phase);
-        }
-      );
-
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Realtime subscribe timeout')), 5000);
-      channel.subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          clearTimeout(timer);
-          resolve();
-        }
-      });
-    });
+    const channel = await subscribeUntilRealtimeReady(rtClient, game.id, (topic, onReady) =>
+      rtClient
+        .channel(topic)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${game.id}` },
+          (payload) => {
+            onReady();
+            observedPhases.push((payload.new as { phase: string }).phase);
+          }
+        )
+    );
+    observedPhases.length = 0;
 
     try {
       // Assign balanced groups (4 students, size 2 -> 2 groups of 2)
@@ -191,7 +233,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
 
       // Confirm live Realtime events arrived on the student's JWT-authenticated channel
       const expectedPhases = ['GROUPING', 'QUESTION_OPEN', 'QUESTION_CLOSED', 'FINISHED'];
-      const deadline = Date.now() + 2000;
+      const deadline = Date.now() + 5000;
       while (
         Date.now() < deadline &&
         !expectedPhases.every((phase) => observedPhases.includes(phase))
@@ -204,8 +246,9 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
       expect(observedPhases).toContain('FINISHED');
     } finally {
       await rtClient.removeChannel(channel);
+      await rtClient.realtime.disconnect();
     }
-  });
+  }, 20_000);
 
   it('handles Jev outage via NEEDS_MANUAL backup grading, instructor override, rejoin, and question set lock', async () => {
     const instructorId = await createInstructor('fallback');
@@ -431,34 +474,33 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
 
     const seenPlayers: string[] = [];
     const seenAnswerStatuses: string[] = [];
-    const channel = hostClient
-      .channel(`host-rt-${game.id}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'game_players', filter: `game_id=eq.${game.id}` },
-        (payload) => {
-          seenPlayers.push((payload.new as { username: string }).username);
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'group_answers', filter: `game_id=eq.${game.id}` },
-        (payload) => {
-          seenAnswerStatuses.push(
-            `${payload.eventType}:${(payload.new as { grading_status: string }).grading_status}`
-          );
-        }
-      );
-
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Host realtime subscribe timeout')), 5000);
-      channel.subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          clearTimeout(timer);
-          resolve();
-        }
-      });
-    });
+    const channel = await subscribeUntilRealtimeReady(hostClient, game.id, (topic, onReady) =>
+      hostClient
+        .channel(topic)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${game.id}` },
+          () => {
+            onReady();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'game_players', filter: `game_id=eq.${game.id}` },
+          (payload) => {
+            seenPlayers.push((payload.new as { username: string }).username);
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'group_answers', filter: `game_id=eq.${game.id}` },
+          (payload) => {
+            seenAnswerStatuses.push(
+              `${payload.eventType}:${(payload.new as { grading_status: string }).grading_status}`
+            );
+          }
+        )
+    );
 
     try {
       const s1 = await joinGame(game.pin, 'HostRTAlice');
@@ -471,7 +513,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
         },
       });
 
-      const deadline = Date.now() + 2000;
+      const deadline = Date.now() + 5000;
       while (
         Date.now() < deadline &&
         (!seenPlayers.includes('HostRTAlice') ||
@@ -488,7 +530,7 @@ describe('Realtime Game Engine E2E (Local Supabase + Live Realtime)', () => {
       await hostClient.removeChannel(channel);
       await hostClient.realtime.disconnect();
     }
-  });
+  }, 20_000);
 
   it('enforces one active game per instructor and moderates lobby usernames with Jev fail-open', async () => {
     const instructorId = await createInstructor('single-active');
