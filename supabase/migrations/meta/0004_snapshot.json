@@ -1,9 +1,102 @@
 {
-  "id": "3c005ddb-04a6-41ed-91b0-ece9a59131db",
-  "prevId": "7e27a2a8-479f-48ad-97db-d9e94fe76492",
+  "id": "1a8f752f-320f-4a11-833e-5ba4792edae9",
+  "prevId": "c2dae031-630e-488d-a1c9-133aff4ed384",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.game_groups": {
+      "name": "game_groups",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "game_id": {
+          "name": "game_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "color": {
+          "name": "color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total_points": {
+          "name": "total_points",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {
+        "game_groups_game_idx": {
+          "name": "game_groups_game_idx",
+          "columns": [
+            {
+              "expression": "game_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "game_groups_game_id_games_id_fk": {
+          "name": "game_groups_game_id_games_id_fk",
+          "tableFrom": "game_groups",
+          "tableTo": "games",
+          "columnsFrom": [
+            "game_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "game_groups_game_color_unique": {
+          "name": "game_groups_game_color_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "game_id",
+            "color"
+          ]
+        }
+      },
+      "policies": {
+        "game_groups_select_actor": {
+          "name": "game_groups_select_actor",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "authenticated"
+          ],
+          "using": "((select auth.jwt() ->> 'actor') = 'student' AND \"game_groups\".\"game_id\" = ((select auth.jwt() ->> 'game_id'))::uuid) OR (coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student' AND EXISTS (SELECT 1 FROM games g WHERE g.id = \"game_groups\".\"game_id\" AND g.instructor_id = (select auth.uid())))"
+        }
+      },
+      "checkConstraints": {
+        "game_groups_points_nonnegative": {
+          "name": "game_groups_points_nonnegative",
+          "value": "\"game_groups\".\"total_points\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.game_players": {
       "name": "game_players",
       "schema": "",
@@ -15,85 +108,127 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "game_session_id": {
-          "name": "game_session_id",
+        "game_id": {
+          "name": "game_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "nickname": {
-          "name": "nickname",
-          "type": "text",
+        "group_id": {
+          "name": "group_id",
+          "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "color": {
-          "name": "color",
+        "username": {
+          "name": "username",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
         "created_at": {
           "name": "created_at",
-          "type": "timestamp",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "game_players_game_username_unique": {
+          "name": "game_players_game_username_unique",
+          "columns": [
+            {
+              "expression": "game_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"username\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "game_players_game_group_idx": {
+          "name": "game_players_game_group_idx",
+          "columns": [
+            {
+              "expression": "game_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "group_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "game_players_game_session_id_game_sessions_id_fk": {
-          "name": "game_players_game_session_id_game_sessions_id_fk",
+        "game_players_game_id_games_id_fk": {
+          "name": "game_players_game_id_games_id_fk",
           "tableFrom": "game_players",
-          "tableTo": "game_sessions",
+          "tableTo": "games",
           "columnsFrom": [
-            "game_session_id"
+            "game_id"
           ],
           "columnsTo": [
             "id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "game_players_group_id_game_groups_id_fk": {
+          "name": "game_players_group_id_game_groups_id_fk",
+          "tableFrom": "game_players",
+          "tableTo": "game_groups",
+          "columnsFrom": [
+            "group_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "game_players_session_nickname_unique": {
-          "name": "game_players_session_nickname_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "game_session_id",
-            "nickname"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {
-        "game_players_host_access": {
-          "name": "game_players_host_access",
+        "game_players_select_actor": {
+          "name": "game_players_select_actor",
           "as": "PERMISSIVE",
-          "for": "ALL",
+          "for": "SELECT",
           "to": [
             "authenticated"
           ],
-          "using": "EXISTS (\n      SELECT 1\n      FROM public.game_sessions AS owner_game\n      WHERE owner_game.id = \"game_players\".\"game_session_id\"\n        AND owner_game.instructor_id = (select auth.uid())\n    )",
-          "withCheck": "EXISTS (\n      SELECT 1\n      FROM public.game_sessions AS owner_game\n      WHERE owner_game.id = \"game_players\".\"game_session_id\"\n        AND owner_game.instructor_id = (select auth.uid())\n    )"
+          "using": "((select auth.jwt() ->> 'actor') = 'student' AND \"game_players\".\"game_id\" = ((select auth.jwt() ->> 'game_id'))::uuid) OR (coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student' AND EXISTS (SELECT 1 FROM games g WHERE g.id = \"game_players\".\"game_id\" AND g.instructor_id = (select auth.uid())))"
         }
       },
       "checkConstraints": {
-        "game_players_nickname_length": {
-          "name": "game_players_nickname_length",
-          "value": "length(trim(\"game_players\".\"nickname\")) BETWEEN 1 AND 16"
-        },
-        "game_players_color_nonempty": {
-          "name": "game_players_color_nonempty",
-          "value": "length(trim(\"game_players\".\"color\")) > 0"
+        "game_players_username_length": {
+          "name": "game_players_username_length",
+          "value": "length(trim(\"game_players\".\"username\")) BETWEEN 2 AND 24"
         }
       },
       "isRLSEnabled": false
     },
-    "public.game_sessions": {
-      "name": "game_sessions",
+    "public.games": {
+      "name": "games",
       "schema": "",
       "columns": {
         "id": {
@@ -102,6 +237,12 @@
           "primaryKey": true,
           "notNull": true,
           "default": "gen_random_uuid()"
+        },
+        "pin": {
+          "name": "pin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         },
         "instructor_id": {
           "name": "instructor_id",
@@ -113,42 +254,143 @@
           "name": "question_set_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "pin": {
-          "name": "pin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel_token": {
-          "name": "channel_token",
-          "type": "uuid",
+        "group_size": {
+          "name": "group_size",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": "gen_random_uuid()"
+          "default": 3
         },
-        "state": {
-          "name": "state",
-          "type": "gameState",
+        "phase": {
+          "name": "phase",
+          "type": "game_phase",
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'LOBBY'"
         },
+        "current_question_index": {
+          "name": "current_question_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "question_opened_at": {
+          "name": "question_opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "question_time_limit_seconds": {
+          "name": "question_time_limit_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "current_prompt": {
+          "name": "current_prompt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revealed_answer": {
+          "name": "revealed_answer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
-          "type": "timestamp",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "games_active_pin_unique": {
+          "name": "games_active_pin_unique",
+          "columns": [
+            {
+              "expression": "pin",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"games\".\"phase\" <> 'FINISHED'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "games_one_active_per_instructor": {
+          "name": "games_one_active_per_instructor",
+          "columns": [
+            {
+              "expression": "instructor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"games\".\"phase\" <> 'FINISHED'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "games_instructor_idx": {
+          "name": "games_instructor_idx",
+          "columns": [
+            {
+              "expression": "instructor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "games_active_question_set_idx": {
+          "name": "games_active_question_set_idx",
+          "columns": [
+            {
+              "expression": "question_set_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"games\".\"phase\" <> 'FINISHED'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "game_sessions_instructor_id_instructors_id_fk": {
-          "name": "game_sessions_instructor_id_instructors_id_fk",
-          "tableFrom": "game_sessions",
+        "games_instructor_id_instructors_id_fk": {
+          "name": "games_instructor_id_instructors_id_fk",
+          "tableFrom": "games",
           "tableTo": "instructors",
           "columnsFrom": [
             "instructor_id"
@@ -159,12 +401,219 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "game_sessions_question_set_id_question_set_id_fk": {
-          "name": "game_sessions_question_set_id_question_set_id_fk",
-          "tableFrom": "game_sessions",
+        "games_question_set_id_question_set_id_fk": {
+          "name": "games_question_set_id_question_set_id_fk",
+          "tableFrom": "games",
           "tableTo": "question_set",
           "columnsFrom": [
             "question_set_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "games_select_actor": {
+          "name": "games_select_actor",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "authenticated"
+          ],
+          "using": "(coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student' AND \"games\".\"instructor_id\" = (select auth.uid())) OR ((select auth.jwt() ->> 'actor') = 'student' AND \"games\".\"id\" = ((select auth.jwt() ->> 'game_id'))::uuid)"
+        }
+      },
+      "checkConstraints": {
+        "games_pin_six_digits": {
+          "name": "games_pin_six_digits",
+          "value": "\"games\".\"pin\" ~ '^[0-9]{6}$'"
+        },
+        "games_group_size_range": {
+          "name": "games_group_size_range",
+          "value": "\"games\".\"group_size\" BETWEEN 2 AND 6"
+        },
+        "games_question_index_nonnegative": {
+          "name": "games_question_index_nonnegative",
+          "value": "\"games\".\"current_question_index\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.group_answers": {
+      "name": "group_answers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "game_id": {
+          "name": "game_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "question_index": {
+          "name": "question_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "group_id": {
+          "name": "group_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "submitted_by_player_id": {
+          "name": "submitted_by_player_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answer_text": {
+          "name": "answer_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "elapsed_seconds": {
+          "name": "elapsed_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grading_status": {
+          "name": "grading_status",
+          "type": "grading_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PENDING'"
+        },
+        "confidence": {
+          "name": "confidence",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "accuracy_score": {
+          "name": "accuracy_score",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_correct": {
+          "name": "is_correct",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "points": {
+          "name": "points",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "graded_by": {
+          "name": "graded_by",
+          "type": "graded_by",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "submitted_at": {
+          "name": "submitted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "group_answers_game_q_idx": {
+          "name": "group_answers_game_q_idx",
+          "columns": [
+            {
+              "expression": "game_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "question_index",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "group_answers_game_id_games_id_fk": {
+          "name": "group_answers_game_id_games_id_fk",
+          "tableFrom": "group_answers",
+          "tableTo": "games",
+          "columnsFrom": [
+            "game_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "group_answers_question_id_questions_id_fk": {
+          "name": "group_answers_question_id_questions_id_fk",
+          "tableFrom": "group_answers",
+          "tableTo": "questions",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "group_answers_group_id_game_groups_id_fk": {
+          "name": "group_answers_group_id_game_groups_id_fk",
+          "tableFrom": "group_answers",
+          "tableTo": "game_groups",
+          "columnsFrom": [
+            "group_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "group_answers_submitted_by_player_id_game_players_id_fk": {
+          "name": "group_answers_submitted_by_player_id_game_players_id_fk",
+          "tableFrom": "group_answers",
+          "tableTo": "game_players",
+          "columnsFrom": [
+            "submitted_by_player_id"
           ],
           "columnsTo": [
             "id"
@@ -175,37 +624,43 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "game_sessions_pin_unique": {
-          "name": "game_sessions_pin_unique",
+        "group_answers_one_per_group_question": {
+          "name": "group_answers_one_per_group_question",
           "nullsNotDistinct": false,
           "columns": [
-            "pin"
-          ]
-        },
-        "game_sessions_channel_token_unique": {
-          "name": "game_sessions_channel_token_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "channel_token"
+            "game_id",
+            "question_index",
+            "group_id"
           ]
         }
       },
       "policies": {
-        "game_sessions_instructor_access": {
-          "name": "game_sessions_instructor_access",
+        "group_answers_select_actor": {
+          "name": "group_answers_select_actor",
           "as": "PERMISSIVE",
-          "for": "ALL",
+          "for": "SELECT",
           "to": [
             "authenticated"
           ],
-          "using": "\"game_sessions\".\"instructor_id\" = (select auth.uid())",
-          "withCheck": "\"game_sessions\".\"instructor_id\" = (select auth.uid())"
+          "using": "((select auth.jwt() ->> 'actor') = 'student' AND \"group_answers\".\"game_id\" = ((select auth.jwt() ->> 'game_id'))::uuid) OR (coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student' AND EXISTS (SELECT 1 FROM games g WHERE g.id = \"group_answers\".\"game_id\" AND g.instructor_id = (select auth.uid())))"
         }
       },
       "checkConstraints": {
-        "game_sessions_pin_format": {
-          "name": "game_sessions_pin_format",
-          "value": "\"game_sessions\".\"pin\" ~ '^[0-9]{6}$'"
+        "group_answers_qindex_nonnegative": {
+          "name": "group_answers_qindex_nonnegative",
+          "value": "\"group_answers\".\"question_index\" >= 0"
+        },
+        "group_answers_text_nonempty": {
+          "name": "group_answers_text_nonempty",
+          "value": "length(trim(\"group_answers\".\"answer_text\")) > 0"
+        },
+        "group_answers_elapsed_nonnegative": {
+          "name": "group_answers_elapsed_nonnegative",
+          "value": "\"group_answers\".\"elapsed_seconds\" >= 0"
+        },
+        "group_answers_points_nonnegative": {
+          "name": "group_answers_points_nonnegative",
+          "value": "\"group_answers\".\"points\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -261,7 +716,7 @@
           "to": [
             "authenticated"
           ],
-          "using": "\"instructors\".\"id\" = (select auth.uid())"
+          "using": "\"instructors\".\"id\" = (select auth.uid()) AND coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student'"
         }
       },
       "checkConstraints": {},
@@ -289,9 +744,32 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "question_set_instructor_idx": {
+          "name": "question_set_instructor_idx",
+          "columns": [
+            {
+              "expression": "instructor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "question_set_instructor_id_instructors_id_fk": {
           "name": "question_set_instructor_id_instructors_id_fk",
@@ -310,15 +788,42 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {
-        "question_set_instructor_access": {
-          "name": "question_set_instructor_access",
+        "question_set_instructor_select": {
+          "name": "question_set_instructor_select",
           "as": "PERMISSIVE",
-          "for": "ALL",
+          "for": "SELECT",
           "to": [
             "authenticated"
           ],
-          "using": "\"question_set\".\"instructor_id\" = (select auth.uid())",
-          "withCheck": "\"question_set\".\"instructor_id\" = (select auth.uid())"
+          "using": "\"question_set\".\"instructor_id\" = (select auth.uid()) AND coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student'"
+        },
+        "question_set_instructor_insert": {
+          "name": "question_set_instructor_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "authenticated"
+          ],
+          "withCheck": "\"question_set\".\"instructor_id\" = (select auth.uid()) AND coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student'"
+        },
+        "question_set_instructor_update": {
+          "name": "question_set_instructor_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "authenticated"
+          ],
+          "using": "\"question_set\".\"instructor_id\" = (select auth.uid()) AND coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student'",
+          "withCheck": "\"question_set\".\"instructor_id\" = (select auth.uid()) AND coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student'"
+        },
+        "question_set_instructor_delete": {
+          "name": "question_set_instructor_delete",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "authenticated"
+          ],
+          "using": "\"question_set\".\"instructor_id\" = (select auth.uid()) AND coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student'"
         }
       },
       "checkConstraints": {
@@ -350,7 +855,7 @@
           "name": "question",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "correct_answer": {
           "name": "correct_answer",
@@ -358,27 +863,37 @@
           "primaryKey": false,
           "notNull": true
         },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "image_path": {
-          "name": "image_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "time_limit_seconds": {
           "name": "time_limit_seconds",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "default": 30
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "questions_set_idx": {
+          "name": "questions_set_idx",
+          "columns": [
+            {
+              "expression": "question_set_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "questions_question_set_id_question_set_id_fk": {
           "name": "questions_question_set_id_question_set_id_fk",
@@ -406,15 +921,15 @@
         }
       },
       "policies": {
-        "questions_instructor_access": {
-          "name": "questions_instructor_access",
+        "questions_instructor_all": {
+          "name": "questions_instructor_all",
           "as": "PERMISSIVE",
           "for": "ALL",
           "to": [
             "authenticated"
           ],
-          "using": "EXISTS (\n      SELECT 1\n      FROM public.question_set AS owner_set\n      WHERE owner_set.id = \"questions\".\"question_set_id\"\n        AND owner_set.instructor_id = (select auth.uid())\n    )",
-          "withCheck": "EXISTS (\n      SELECT 1\n      FROM public.question_set AS owner_set\n      WHERE owner_set.id = \"questions\".\"question_set_id\"\n        AND owner_set.instructor_id = (select auth.uid())\n    )"
+          "using": "coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student' AND EXISTS (SELECT 1 FROM question_set qs WHERE qs.id = \"questions\".\"question_set_id\" AND qs.instructor_id = (select auth.uid()))",
+          "withCheck": "coalesce((select auth.jwt() ->> 'actor'), 'instructor') <> 'student' AND EXISTS (SELECT 1 FROM question_set qs WHERE qs.id = \"questions\".\"question_set_id\" AND qs.instructor_id = (select auth.uid()))"
         }
       },
       "checkConstraints": {
@@ -422,32 +937,50 @@
           "name": "question_position_nonnegative",
           "value": "\"questions\".\"position\" >= 0"
         },
-        "question_prompt_present": {
-          "name": "question_prompt_present",
-          "value": "length(trim(coalesce(\"questions\".\"question\", ''))) > 0 OR \"questions\".\"image_path\" IS NOT NULL"
-        },
-        "question_reference_answer_nonempty": {
-          "name": "question_reference_answer_nonempty",
-          "value": "length(trim(\"questions\".\"correct_answer\")) > 0"
-        },
         "question_time_limit_range": {
           "name": "question_time_limit_range",
-          "value": "\"questions\".\"time_limit_seconds\" >= 30 AND \"questions\".\"time_limit_seconds\" <= 300"
+          "value": "\"questions\".\"time_limit_seconds\" BETWEEN 30 AND 300"
+        },
+        "question_text_nonempty": {
+          "name": "question_text_nonempty",
+          "value": "length(trim(\"questions\".\"question\")) > 0"
+        },
+        "question_answer_nonempty": {
+          "name": "question_answer_nonempty",
+          "value": "length(trim(\"questions\".\"correct_answer\")) > 0"
         }
       },
       "isRLSEnabled": false
     }
   },
   "enums": {
-    "public.gameState": {
-      "name": "gameState",
+    "public.game_phase": {
+      "name": "game_phase",
       "schema": "public",
       "values": [
         "LOBBY",
-        "QUESTION_ACTIVE",
-        "QUESTION_ENDED",
+        "GROUPING",
+        "QUESTION_OPEN",
+        "QUESTION_CLOSED",
         "LEADERBOARD",
         "FINISHED"
+      ]
+    },
+    "public.graded_by": {
+      "name": "graded_by",
+      "schema": "public",
+      "values": [
+        "JEV",
+        "INSTRUCTOR"
+      ]
+    },
+    "public.grading_status": {
+      "name": "grading_status",
+      "schema": "public",
+      "values": [
+        "PENDING",
+        "GRADED",
+        "NEEDS_MANUAL"
       ]
     }
   },
