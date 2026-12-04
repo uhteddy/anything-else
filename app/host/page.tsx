@@ -7,13 +7,13 @@ import { signOut } from "@/lib/auth";
 import ArcadeButton from "@/lib/components/ArcadeButton";
 import ArcadeCard from "@/lib/components/ArcadeCard";
 import GameSubHeader from "@/lib/components/GameSubHeader";
-import type { ActiveGameSummary, QuizSummaryRow } from "@/lib/game/types";
+import type { ActiveGameSummary, QuestionSetSummaryRow } from "@/lib/game/types";
 
-const QUIZ_ACCENT_BARS = ["bg-primary", "bg-secondary", "bg-accent", "bg-info"] as const;
+const QUESTION_SET_ACCENT_BARS = ["bg-primary", "bg-secondary", "bg-accent", "bg-info"] as const;
 
 export default function HostDashboard() {
   const router = useRouter();
-  const [quizzes, setQuizzes] = useState<QuizSummaryRow[]>([]);
+  const [questionSets, setQuestionSets] = useState<QuestionSetSummaryRow[]>([]);
   const [activeGame, setActiveGame] = useState<ActiveGameSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [startingId, setStartingId] = useState<string | null>(null);
@@ -22,12 +22,15 @@ export default function HostDashboard() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetch("/api/quizzes"), fetch("/api/games")])
-      .then(async ([quizzesRes, gameRes]) => {
-        const [quizzesData, gameData] = await Promise.all([quizzesRes.json(), gameRes.json()]);
+    Promise.all([fetch("/api/question-sets"), fetch("/api/games")])
+      .then(async ([questionSetsRes, gameRes]) => {
+        const [questionSetsData, gameData] = await Promise.all([
+          questionSetsRes.json(),
+          gameRes.json(),
+        ]);
         if (!active) return;
-        if (quizzesRes.ok) setQuizzes(quizzesData.quizzes);
-        else setError(quizzesData.error ?? "Could not load quizzes.");
+        if (questionSetsRes.ok) setQuestionSets(questionSetsData.questionSets);
+        else setError(questionSetsData.error ?? "Could not load question sets.");
         if (gameRes.ok) setActiveGame(gameData.game ?? null);
       })
       .catch(() => {
@@ -78,10 +81,10 @@ export default function HostDashboard() {
         setError(data.error ?? "Failed to end active game.");
         return;
       }
-      const endedQuizId = activeGame.questionSetId;
+      const endedQuestionSetId = activeGame.questionSetId;
       setActiveGame(null);
-      setQuizzes((prev) =>
-        prev.map((q) => (q.id === endedQuizId ? { ...q, isLocked: false } : q))
+      setQuestionSets((prev) =>
+        prev.map((q) => (q.id === endedQuestionSetId ? { ...q, isLocked: false } : q))
       );
     } catch {
       setError("Failed to end active game.");
@@ -90,18 +93,18 @@ export default function HostDashboard() {
     }
   }
 
-  async function handleDelete(quizId: string) {
+  async function handleDelete(questionSetId: string) {
     setError(null);
     try {
-      const res = await fetch(`/api/quizzes/${quizId}`, { method: "DELETE" });
+      const res = await fetch(`/api/question-sets/${questionSetId}`, { method: "DELETE" });
       if (!res.ok) {
         const data = await res.json();
-        setError(data.error ?? "Cannot delete quiz.");
+        setError(data.error ?? "Cannot delete question set.");
         return;
       }
-      setQuizzes((prev) => prev.filter((q) => q.id !== quizId));
+      setQuestionSets((prev) => prev.filter((q) => q.id !== questionSetId));
     } catch {
-      setError("Cannot delete quiz.");
+      setError("Cannot delete question set.");
     }
   }
 
@@ -118,7 +121,7 @@ export default function HostDashboard() {
         rightSlot={
           <div className="flex items-center gap-2">
             <ArcadeButton href="/host/create" variant="secondary">
-              + Create Quiz
+              + Create Question Set
             </ArcadeButton>
             <ArcadeButton type="button" variant="neutral" onClick={handleSignOut}>
               Sign Out
@@ -131,7 +134,7 @@ export default function HostDashboard() {
         <section className="flex flex-col gap-2">
           <h1 className="text-4xl font-black tracking-tight sm:text-5xl">Host a Game</h1>
           <p className="text-lg font-medium opacity-75">
-            Select a quiz to open a live lobby for your class.
+            Select a question set to open a live lobby for your class.
           </p>
         </section>
 
@@ -152,7 +155,7 @@ export default function HostDashboard() {
                 </span>
               </div>
               <p className="text-lg font-black">
-                {activeGame.quizTitle}{" "}
+                {activeGame.questionSetTitle}{" "}
                 <span className="text-sm font-bold opacity-70">
                   · {activeGame.playerCount} {activeGame.playerCount === 1 ? "player" : "players"}
                 </span>
@@ -181,30 +184,32 @@ export default function HostDashboard() {
           <div className="flex justify-center py-12">
             <span className="loading loading-lg loading-spinner" />
           </div>
-        ) : quizzes.length === 0 ? (
+        ) : questionSets.length === 0 ? (
           <ArcadeCard accentColor="bg-secondary" bodyClassName="items-center gap-4 p-8 text-center">
-            <h2 className="text-2xl font-black">No quizzes yet</h2>
-            <p className="opacity-75">Create your first open-response quiz to start hosting live games.</p>
+            <h2 className="text-2xl font-black">No question sets yet</h2>
+            <p className="opacity-75">
+              Create your first open-response question set to start hosting live games.
+            </p>
             <ArcadeButton href="/host/create" variant="primary">
-              + Create Your First Quiz
+              + Create Your First Question Set
             </ArcadeButton>
           </ArcadeCard>
         ) : (
           <section className="grid w-full gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {quizzes.map((quiz, index) => (
+            {questionSets.map((qs, index) => (
               <ArcadeCard
-                key={quiz.id}
-                accentColor={QUIZ_ACCENT_BARS[index % QUIZ_ACCENT_BARS.length]}
+                key={qs.id}
+                accentColor={QUESTION_SET_ACCENT_BARS[index % QUESTION_SET_ACCENT_BARS.length]}
                 accentSize="sm"
                 hoverLift
                 bodyClassName="justify-between gap-6 p-6"
               >
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="card-title text-2xl font-black">{quiz.title}</h2>
-                    <span className="badge badge-neutral font-bold">{quiz.questionCount} Qs</span>
+                    <h2 className="card-title text-2xl font-black">{qs.title}</h2>
+                    <span className="badge badge-neutral font-bold">{qs.questionCount} Qs</span>
                   </div>
-                  {quiz.isLocked && (
+                  {qs.isLocked && (
                     <span className="badge badge-warning badge-sm font-bold">Live game active</span>
                   )}
                 </div>
@@ -214,10 +219,10 @@ export default function HostDashboard() {
                     type="button"
                     variant="primary"
                     block
-                    disabled={startingId === quiz.id || quiz.questionCount === 0}
-                    onClick={() => handleStartGame(quiz.id)}
+                    disabled={startingId === qs.id || qs.questionCount === 0}
+                    onClick={() => handleStartGame(qs.id)}
                   >
-                    {startingId === quiz.id
+                    {startingId === qs.id
                       ? "Starting…"
                       : activeGame
                         ? "End Current & Start"
@@ -225,11 +230,11 @@ export default function HostDashboard() {
                   </ArcadeButton>
                   <div className="flex gap-2">
                     <Link
-                      href={`/host/quizzes/${quiz.id}/edit`}
-                      aria-disabled={quiz.isLocked}
-                      tabIndex={quiz.isLocked ? -1 : undefined}
+                      href={`/host/question-sets/${qs.id}/edit`}
+                      aria-disabled={qs.isLocked}
+                      tabIndex={qs.isLocked ? -1 : undefined}
                       className={`btn btn-sm flex-1 border-2 border-base-300 bg-base-100 font-bold ${
-                        quiz.isLocked ? "pointer-events-none opacity-50" : ""
+                        qs.isLocked ? "pointer-events-none opacity-50" : ""
                       }`.trim()}
                     >
                       Edit
@@ -237,8 +242,8 @@ export default function HostDashboard() {
                     <button
                       type="button"
                       className="btn btn-sm btn-error btn-outline flex-1"
-                      disabled={quiz.isLocked}
-                      onClick={() => handleDelete(quiz.id)}
+                      disabled={qs.isLocked}
+                      onClick={() => handleDelete(qs.id)}
                     >
                       Delete
                     </button>

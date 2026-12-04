@@ -1,12 +1,12 @@
 import GameSubHeader from "@/lib/components/GameSubHeader";
-import QuizEditorForm from "@/lib/components/QuizEditorForm";
+import QuestionSetEditorForm from "@/lib/components/QuestionSetEditorForm";
 
-export default function CreateQuizPage() {
+export default function CreateQuestionSetPage() {
   return (
     <main className="flex min-h-screen flex-col bg-base-200 px-4 py-6">
-      <GameSubHeader backHref="/host" backLabel="← Back to Quizzes" />
+      <GameSubHeader backHref="/host" backLabel="← Back to Question Sets" />
       <div className="py-8">
-        <QuizEditorForm />
+        <QuestionSetEditorForm />
       </div>
     </main>
   );
