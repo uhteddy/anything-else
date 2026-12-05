@@ -5,8 +5,8 @@ export default function Docs() {
   return (
     <div className="flex flex-col gap-8">
       <ArcadePageHeader
-        title="Requirements"
-        description="Functional and non-functional requirements for Anything Else."
+        title="Requirements Definition"
+        description="Initial customer-facing requirements PDF for Anything Else (see the full SRS for the latest release scope, privacy deletion, and username moderation rules)."
       />
 
       <ArcadePdfCard

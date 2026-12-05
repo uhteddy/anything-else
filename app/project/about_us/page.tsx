@@ -1,11 +1,12 @@
 import Image from "next/image";
 import AboutUsCard from "@/lib/components/AboutUsCard";
 import ArcadeButton from "@/lib/components/ArcadeButton";
+import ArcadeCard from "@/lib/components/ArcadeCard";
 import ArcadePageHeader from "@/lib/components/ArcadePageHeader";
 
 const TEAM_MEMBERS = [
   {
-    img: "/file.svg",
+    img: "/project-files/teddy_profile_pic.jpg",
     name: "Teddy Hartling",
     role: "Tech Lead",
     email: "Theodore_Hartling@student.uml.edu",
@@ -52,7 +53,7 @@ export default function AboutUs() {
       <div className="flex w-full max-w-6xl flex-col items-center gap-10">
         <ArcadePageHeader
           title="About Us"
-          description="Fall 2026 · Team 3 · COMP.4110 201 Software Engineering"
+          description="Fall 2026 · Team 3 · COMP.4110 201 Software Engineering I · University of Massachusetts Lowell"
           align="center"
         />
 
@@ -80,6 +81,33 @@ export default function AboutUs() {
             />
           ))}
         </div>
+
+        <ArcadeCard
+          accentColor="bg-secondary"
+          accentSize="sm"
+          className="w-full max-w-3xl text-center"
+          bodyClassName="items-center gap-3 p-6 sm:p-8"
+        >
+          <h2 className="card-title text-2xl font-black">Course &amp; Point of Contact</h2>
+          <p className="text-base leading-relaxed opacity-85">
+            Developed for <strong>COMP.4110 Software Engineering I</strong> under{" "}
+            <strong>Prof. James Daly</strong> at the University of Massachusetts Lowell (
+            <span className="font-mono font-bold">james_daly@uml.edu</span>). Customer focus:
+            classroom instructors running live open-response group review sessions.
+          </p>
+          <div className="mt-2 flex flex-wrap justify-center gap-3">
+            <ArcadeButton href="https://www.anythingelse.app/" external variant="primary">
+              anythingelse.app ↗
+            </ArcadeButton>
+            <ArcadeButton
+              href="https://github.com/uhteddy/anything-else"
+              external
+              variant="neutral"
+            >
+              Source Repository ↗
+            </ArcadeButton>
+          </div>
+        </ArcadeCard>
       </div>
     </main>
   );

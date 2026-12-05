@@ -11,9 +11,9 @@ const DOC_SECTIONS = [
     accentColor: "bg-primary" as const,
   },
   {
-    title: "Assignments & Artifacts",
+    title: "Assignments & SRS",
     description:
-      "Requirements specification, UML use case, class, and sequence diagrams, plus SRS v1.",
+      "Full 54-page Software Requirements Specification PDF, requirements definition, and UML use case, class, and sequence diagrams.",
     href: "/project/docs/assignments",
     accentColor: "bg-secondary" as const,
   },
