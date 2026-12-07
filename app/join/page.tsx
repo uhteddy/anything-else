@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useCallback, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import ArcadeButton from "@/lib/components/ArcadeButton";
 import ArcadeCard from "@/lib/components/ArcadeCard";
 import ArcadeCritterAvatar from "@/lib/components/ArcadeCritterAvatar";
@@ -11,17 +11,27 @@ import { saveStudentSession } from "@/lib/game/studentSession";
 
 const PIN_LENGTH = 6;
 
-export default function JoinGamePage() {
+function sanitizePinParam(raw: string | null): string {
+  return (raw ?? "").replace(/\D/g, "").slice(0, PIN_LENGTH);
+}
+
+function JoinGameContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialPin = sanitizePinParam(searchParams.get("pin") ?? searchParams.get("code"));
+
   const [step, setStep] = useState<"pin" | "username">("pin");
-  const [digits, setDigits] = useState<string[]>(Array(PIN_LENGTH).fill(""));
+  const [digits, setDigits] = useState<string[]>(() =>
+    Array.from({ length: PIN_LENGTH }, (_, i) => initialPin[i] ?? "")
+  );
   const [username, setUsername] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => initialPin.length === PIN_LENGTH);
 
   const cellRefs = useRef<Array<HTMLInputElement | null>>([]);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const autoCheckedPinRef = useRef<string | null>(null);
 
   const pin = digits.join("");
   const trimmedName = username.trim();
@@ -30,6 +40,45 @@ export default function JoinGamePage() {
     setError(message);
     setShakeCount((c) => c + 1);
   }, []);
+
+  useEffect(() => {
+    if (initialPin.length !== PIN_LENGTH || autoCheckedPinRef.current === initialPin) {
+      return;
+    }
+    let active = true;
+
+    fetch("/api/games/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: initialPin }),
+    })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!active) return;
+        autoCheckedPinRef.current = initialPin;
+        if (!res.ok) {
+          triggerError(data.error ?? "Game not found.");
+          cellRefs.current[PIN_LENGTH - 1]?.focus();
+          cellRefs.current[PIN_LENGTH - 1]?.select();
+          return;
+        }
+        setStep("username");
+        setTimeout(() => nameInputRef.current?.focus(), 40);
+      })
+      .catch(() => {
+        if (active) {
+          autoCheckedPinRef.current = initialPin;
+          triggerError("Network error. Please try again.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [initialPin, triggerError]);
 
   const verifyPin = useCallback(
     async (candidatePin: string) => {
@@ -292,6 +341,11 @@ export default function JoinGamePage() {
                     className="animate-arcade-step-in flex flex-col gap-5"
                   >
                     <div className="flex flex-col items-center gap-2">
+                      {initialPin.length === PIN_LENGTH && pin === initialPin && (
+                        <span className="badge badge-secondary badge-sm font-extrabold tracking-wider uppercase">
+                          PIN Matched ✓
+                        </span>
+                      )}
                       <ArcadeCritterAvatar
                         name={trimmedName || "Player"}
                         gameCode={pin}
@@ -362,5 +416,19 @@ export default function JoinGamePage() {
         </div>
       </div>
     </main>
+  );
+}
+
+export default function JoinGamePage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="flex min-h-screen items-center justify-center bg-base-200">
+          <span className="loading loading-lg loading-spinner" />
+        </main>
+      }
+    >
+      <JoinGameContent />
+    </Suspense>
   );
 }

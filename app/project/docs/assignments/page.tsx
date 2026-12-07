@@ -4,38 +4,38 @@ import ArcadePageHeader from "@/lib/components/ArcadePageHeader";
 
 const ASSIGNMENT_ITEMS = [
   {
-    title: "Requirements",
+    title: "Software Requirements Specification (SRS)",
     description:
-      "Functional and non-functional system requirements specification PDF.",
-    href: "/project/docs/assignments/requirements",
+      "Complete 54-page IEEE Std 830-1998 SRS PDF with context & goal diagrams, numbered requirements, updated UML models, data dictionary, and live prototype walkthroughs.",
+    href: "/project/docs/assignments/srs_v1",
     accentColor: "bg-primary" as const,
+  },
+  {
+    title: "Requirements Definition (Initial)",
+    description:
+      "Earlier customer-facing functional and non-functional requirements PDF (updated and superseded by Section 3 & Section 2.6 of the full SRS).",
+    href: "/project/docs/assignments/requirements",
+    accentColor: "bg-secondary" as const,
   },
   {
     title: "Use Case Diagrams",
     description:
-      "Actor interactions for instructors, students, and the Jev AI grading service.",
+      "Actor interactions for instructors, students, and Jev (TypeSafe AI) for grading and username moderation.",
     href: "/project/docs/assignments/use_case",
-    accentColor: "bg-secondary" as const,
+    accentColor: "bg-accent" as const,
   },
   {
     title: "Class Diagrams",
     description:
-      "Domain entities, relationships, and methods for the live quiz system.",
+      "Domain entities, relationships, and methods for the Anything Else live group quiz system.",
     href: "/project/docs/assignments/class",
-    accentColor: "bg-accent" as const,
+    accentColor: "bg-info" as const,
   },
   {
     title: "Sequence Diagrams",
     description:
-      "End-to-end message flows for hosting a game and grading submitted answers.",
+      "End-to-end message flows for hosting a game, joining, submitting answers, and Jev / manual grading.",
     href: "/project/docs/assignments/sequence",
-    accentColor: "bg-info" as const,
-  },
-  {
-    title: "SRS v1",
-    description:
-      "Software Requirements Specification version 1 deliverable.",
-    href: "/project/docs/assignments/srs_v1",
     accentColor: "bg-primary" as const,
   },
 ];

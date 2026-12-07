@@ -22,7 +22,7 @@ export const DRAWER_PROPS: DrawerSideBarProps[] = [
       { string: "Use Case Diagrams", link: "/project/docs/assignments/use_case" },
       { string: "Class Diagrams", link: "/project/docs/assignments/class" },
       { string: "Sequence Diagrams", link: "/project/docs/assignments/sequence" },
-      { string: "SRS v1", link: "/project/docs/assignments/srs_v1" },
+      { string: "SRS", link: "/project/docs/assignments/srs_v1" },
     ],
   },
   {
