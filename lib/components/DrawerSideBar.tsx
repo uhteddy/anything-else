@@ -30,7 +30,6 @@ export const DRAWER_PROPS: DrawerSideBarProps[] = [
     link: "/project/docs/presentation",
     children: [
       { string: "Presentation Slides", link: "/project/docs/presentation/slides" },
-      { string: "Presentation Notes", link: "/project/docs/presentation/notes" },
     ],
   },
   { string: "Bibliography", link: "/project/docs/bibliography" },

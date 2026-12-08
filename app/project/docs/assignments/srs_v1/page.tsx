@@ -37,7 +37,7 @@ export default function Docs() {
       <ArcadeCard accentColor="bg-secondary" accentSize="sm" bodyClassName="gap-4 p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="card-title text-2xl font-black">Document Overview</h2>
-          <span className="badge badge-primary font-extrabold">54 Pages · IEEE 830-1998</span>
+          <span className="badge badge-primary font-extrabold">48 Pages · IEEE 830-1998</span>
         </div>
         <p className="text-base leading-relaxed opacity-85">
           Authored by <strong>Cassie Manning, David Suy, Samuel Pimentel, Senghak Heng, and Teddy Hartling</strong> for{" "}
@@ -62,7 +62,7 @@ export default function Docs() {
       <ArcadePdfCard
         title="Team 3 SRS — Anything Else (PDF)"
         description="Full compiled Software Requirements Specification including all UML diagrams, data dictionary, and live prototype walkthroughs."
-        pdfUrl="/project-files/team3_srs.pdf"
+        pdfUrl="/project-files/new_srs.pdf"
         iframeTitle="Team 3 Software Requirements Specification PDF"
         accentColor="bg-primary"
       />

@@ -6,16 +6,9 @@ const PRESENTATION_ITEMS = [
   {
     title: "Presentation Slides",
     description:
-      "Slide deck covering project motivation, architecture, and live prototype demo.",
+      "15-slide final presentation PDF covering problem & motivation, workflows, system architecture, grading & overrides, and roadmap.",
     href: "/project/docs/presentation/slides",
     accentColor: "bg-primary" as const,
-  },
-  {
-    title: "Presentation Notes",
-    description:
-      "Speaker notes and walkthrough script for the class presentation.",
-    href: "/project/docs/presentation/notes",
-    accentColor: "bg-secondary" as const,
   },
 ];
 
@@ -24,10 +17,10 @@ export default function Docs() {
     <div className="flex flex-col gap-8">
       <ArcadePageHeader
         title="Presentation"
-        description="Slides and speaker notes for our software engineering milestone presentations."
+        description="Slide deck for our software engineering milestone presentations."
       />
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-6">
         {PRESENTATION_ITEMS.map((item) => (
           <ArcadeCard
             key={item.href}

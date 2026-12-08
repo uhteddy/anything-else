@@ -13,14 +13,14 @@ const DOC_SECTIONS = [
   {
     title: "Assignments & SRS",
     description:
-      "Full 54-page Software Requirements Specification PDF, requirements definition, and UML use case, class, and sequence diagrams.",
+      "Full 48-page Software Requirements Specification PDF, requirements definition, and UML use case, class, and sequence diagrams.",
     href: "/project/docs/assignments",
     accentColor: "bg-secondary" as const,
   },
   {
     title: "Presentation",
     description:
-      "Class presentation slides and speaker notes for project milestones.",
+      "Final 15-slide project presentation PDF covering motivation, workflows, architecture, and roadmap.",
     href: "/project/docs/presentation",
     accentColor: "bg-accent" as const,
   },
