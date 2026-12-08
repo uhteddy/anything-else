@@ -1,8 +1,9 @@
+import Image from "next/image";
 import Link from "next/link";
 import ArcadeButton from "@/lib/components/ArcadeButton";
 import ArcadeCard from "@/lib/components/ArcadeCard";
+import ArcadeFigureCard from "@/lib/components/ArcadeFigureCard";
 import ArcadePageHeader from "@/lib/components/ArcadePageHeader";
-import ArcadePdfCard from "@/lib/components/ArcadePdfCard";
 
 const PROTOTYPE_FEATURES = [
   {
@@ -34,27 +35,6 @@ const PROTOTYPE_FEATURES = [
     functionName: "Jev AI Grading, Manual Overrides & Privacy",
     summary:
       "Jev grades written answers in seconds with partial credit (0–1 accuracy across 4 rubric levels) and speed bonuses, backed by a 10-second manual fallback and live Override controls (100% / 50% / 0%). Ending a game deletes all student records and answers while keeping group scores for Final Standings.",
-  },
-];
-
-const EARLY_MOCKUPS = [
-  {
-    title: "Host Screen Mockup (Early Prototype)",
-    description:
-      "Initial classroom display mockup for the lobby PIN, live questions, timer, and leaderboard.",
-    pdfUrl: "/project-files/demo_host_screen.pdf",
-    iframeTitle: "Host screen demo PDF",
-    accentColor: "bg-primary" as const,
-    buttonVariant: "primary" as const,
-  },
-  {
-    title: "Student Phone Mockup (Early Prototype)",
-    description:
-      "Initial mobile device flow mockup for entering a PIN, choosing a nickname, and submitting answers.",
-    pdfUrl: "/project-files/demo_student_phone.pdf",
-    iframeTitle: "Student phone demo PDF",
-    accentColor: "bg-secondary" as const,
-    buttonVariant: "secondary" as const,
   },
 ];
 
@@ -140,25 +120,83 @@ export default function Home() {
           </ul>
         </ArcadeCard>
 
-        {/* Early UI Mockups Archive */}
+        {/* Live Demo Video */}
+        <ArcadeCard accentColor="bg-secondary" accentSize="sm" bodyClassName="gap-5 p-6 sm:p-8">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-1">
+              <h2 className="card-title text-2xl font-black">Live Prototype Demo Video</h2>
+              <p className="text-base opacity-75">
+                Walkthrough of hosting a live Anything Else game, joining from student devices, answering in color groups, and grading with Jev.
+              </p>
+            </div>
+            <ArcadeButton
+              href="/project-files/Anything_Else_Demo.mp4"
+              external
+              variant="neutral"
+            >
+              Open Video ↗
+            </ArcadeButton>
+          </div>
+          <div className="overflow-hidden rounded-box border-2 border-base-300 bg-black">
+            <video
+              controls
+              playsInline
+              preload="metadata"
+              className="aspect-video w-full"
+            >
+              <source src="/project-files/Anything_Else_Demo.mp4" type="video/mp4" />
+              Your browser does not support embedded MP4 playback.
+            </video>
+          </div>
+        </ArcadeCard>
+
+        {/* UI Mockups */}
         <div className="flex flex-col gap-6">
           <div>
-            <h2 className="text-2xl font-black tracking-tight">Early UI Mockups</h2>
+            <h2 className="text-2xl font-black tracking-tight">UI Mockups</h2>
             <p className="text-base opacity-75">
-              Original screen-flow mockups created prior to wiring the live real-time prototype.
+              Updated instructor classroom display and student mobile phone views from the live Anything Else interface.
             </p>
           </div>
-          {EARLY_MOCKUPS.map((demo) => (
-            <ArcadePdfCard
-              key={demo.pdfUrl}
-              title={demo.title}
-              description={demo.description}
-              pdfUrl={demo.pdfUrl}
-              iframeTitle={demo.iframeTitle}
-              accentColor={demo.accentColor}
-              buttonVariant={demo.buttonVariant}
-            />
-          ))}
+
+          <ArcadeFigureCard
+            title="Instructor Screen Mockup"
+            description="Classroom host display showing the live question prompt, game PIN, countdown timer, and real-time color group submission status."
+            src="/project-files/new_instructor_mockup.png"
+            alt="Anything Else instructor screen showing a live question, game PIN, countdown timer, and group status"
+            width={3028}
+            height={1550}
+            accentColor="bg-primary"
+          />
+
+          <ArcadeCard accentColor="bg-secondary" bodyClassName="gap-5 p-6 sm:p-8">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-1">
+                <h2 className="card-title text-2xl font-black">Student Phone Mockup</h2>
+                <p className="text-base opacity-75">
+                  Mobile student view displaying the assigned color group banner, live prompt, countdown clock, and open-response answer input.
+                </p>
+              </div>
+              <ArcadeButton
+                href="/project-files/new_phone_mockup.png"
+                external
+                variant="neutral"
+              >
+                View Full Size ↗
+              </ArcadeButton>
+            </div>
+            <div className="flex justify-center rounded-box border-2 border-base-300 bg-base-200/70 p-4 sm:p-6">
+              <figure className="w-full max-w-xs overflow-hidden rounded-box border-2 border-base-300 bg-white shadow-md">
+                <Image
+                  src="/project-files/new_phone_mockup.png"
+                  alt="Anything Else student phone view showing the Red Group color banner, live question, timer, and answer box"
+                  width={606}
+                  height={1312}
+                  className="h-auto w-full"
+                />
+              </figure>
+            </div>
+          </ArcadeCard>
         </div>
       </div>
     </main>

@@ -1,29 +1,32 @@
 import ArcadeButton from "@/lib/components/ArcadeButton";
-import ArcadeCard from "@/lib/components/ArcadeCard";
 import ArcadePageHeader from "@/lib/components/ArcadePageHeader";
+import ArcadePdfCard from "@/lib/components/ArcadePdfCard";
 
 export default function Docs() {
   return (
     <div className="flex flex-col gap-8">
       <ArcadePageHeader
         title="Presentation Slides"
-        description="Slide deck for the Anything Else milestone presentation."
+        description="Final project presentation slide deck for Anything Else — COMP.4110 Software Engineering I, Fall 2026 (Team 3)."
+        actions={
+          <>
+            <ArcadeButton href="/" variant="primary">
+              Play Live Prototype
+            </ArcadeButton>
+            <ArcadeButton href="/project" variant="neutral">
+              Project Overview
+            </ArcadeButton>
+          </>
+        }
       />
 
-      <ArcadeCard accentColor="bg-primary" accentSize="sm" bodyClassName="gap-4 p-6 sm:p-8">
-        <h2 className="card-title text-2xl font-black">Slide Deck</h2>
-        <p className="text-base opacity-75">
-          The presentation slide deck will be embedded here once finalized. You can explore the interactive screen demos or launch the playable prototype right now.
-        </p>
-        <div className="card-actions flex-wrap gap-3">
-          <ArcadeButton href="/project" variant="primary">
-            View Screen Demos
-          </ArcadeButton>
-          <ArcadeButton href="/" variant="secondary">
-            Play Prototype
-          </ArcadeButton>
-        </div>
-      </ArcadeCard>
+      <ArcadePdfCard
+        title="Anything Else — Final Project Presentation (PDF)"
+        description="15-slide deck covering problem & motivation, instructor and student workflows, system architecture, 6-phase game lifecycle, AI grading & overrides, non-functional guarantees, and roadmap."
+        pdfUrl="/project-files/presentation_slides.pdf"
+        iframeTitle="Anything Else Final Project Presentation PDF"
+        accentColor="bg-primary"
+      />
     </div>
   );
 }

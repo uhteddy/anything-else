@@ -6,7 +6,7 @@ const ASSIGNMENT_ITEMS = [
   {
     title: "Software Requirements Specification (SRS)",
     description:
-      "Complete 54-page IEEE Std 830-1998 SRS PDF with context & goal diagrams, numbered requirements, updated UML models, data dictionary, and live prototype walkthroughs.",
+      "Complete 48-page IEEE Std 830-1998 SRS PDF with context & goal diagrams, numbered requirements, updated UML models, data dictionary, and live prototype walkthroughs.",
     href: "/project/docs/assignments/srs_v1",
     accentColor: "bg-primary" as const,
   },
